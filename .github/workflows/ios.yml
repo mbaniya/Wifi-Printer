@@ -32,9 +32,9 @@ jobs:
           cp -R build/Build/Products/Release-iphoneos/PrintConf.app Payload/
           test -x Payload/PrintConf.app/PrintConf
           python3 ../scripts/check-ipa.py Payload/PrintConf.app
-          zip -qr PrintConf-unsigned.ipa Payload
+          zip -qr WiFi-Printer-iOS-unsigned.ipa Payload
       - uses: actions/upload-artifact@v4
         with:
-          name: PrintConf-unsigned
-          path: ios/PrintConf-unsigned.ipa
+          name: WiFi-Printer-iOS-unsigned
+          path: ios/WiFi-Printer-iOS-unsigned.ipa
           if-no-files-found: error
