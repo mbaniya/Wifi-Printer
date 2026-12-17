@@ -23,6 +23,8 @@ struct PrintDesk: View {
     @State private var picking = false
     @State private var document: Data?
     @State private var filename = ""
+    @State private var pdfPages: Int? = nil
+    @State private var fitContent = true
     @State private var job: Int?
     @State private var busy = false
     @State private var confirm = false
@@ -63,7 +65,14 @@ struct PrintDesk: View {
                         Label(document == nil ? "Choose PDF or image" : filename,systemImage:"doc.badge.plus")
                     }
                     if document != nil {
-                        Button("Use test page instead") { document = nil; filename = "" }
+                        Text(pdfPages.map { $0 == 1 ? "1 page" : "\($0) pages" } ?? "1 image")
+                            .font(.subheadline).foregroundStyle(.secondary)
+                        if pdfPages != nil {
+                            Toggle("Enlarge PDF content", isOn: $fitContent)
+                            Text("Fits visible content to paper by removing excess blank margins. Turn off to preserve the original PDF layout.")
+                                .font(.caption).foregroundStyle(.secondary)
+                        }
+                        Button("Use test page instead") { document = nil; filename = ""; pdfPages = nil }
                     }
                     Picker("Paper",selection:$letter) {
                         Text("A4").tag(false)
@@ -97,16 +106,30 @@ struct PrintDesk: View {
                           size > 0, size <= 32*1024*1024 else {
                         throw PrintError.message("Choose a file up to 32 MB.")
                     }
-                    document = try Data(contentsOf:url)
+                    let bytes = try Data(contentsOf:url)
+                    let pages = try Raster.pdfPageCount(bytes)
+                    if url.pathExtension.lowercased() == "pdf" && pages == nil {
+                        throw PrintError.message("Could not open this PDF.")
+                    }
+                    document = bytes
+                    pdfPages = pages
                     filename = url.lastPathComponent
-                } catch { document = nil; filename = ""; showError(error) }
+                } catch { document = nil; filename = ""; pdfPages = nil; showError(error) }
             }
-            .confirmationDialog(document == nil ? "Send one test sheet?" : "Send all pages of \(filename)?",
+            .confirmationDialog(confirmationTitle,
                                 isPresented:$confirm,titleVisibility:.visible) {
                 Button("Print") { send(.printJob) }
                 Button("Cancel",role:.cancel) {}
             }
         }
+    }
+
+    private var confirmationTitle: String {
+        guard document != nil else { return "Print one test sheet?" }
+        if let count = pdfPages {
+            return count == 1 ? "Print 1 page?" : "Print \(count) pages?"
+        }
+        return "Print 1 image?"
     }
 
     @ViewBuilder private var connection: some View {
@@ -150,6 +173,7 @@ struct PrintDesk: View {
                                           auth:auth,username:auth == .none ? "" : username,password:password,
                                           allowPlain:allowPlain,fingerprint:pin,format:format)
         let input = document, resolution = dpi, useLetter = letter, save = economy
+        let enlarge = fitContent
         busy = true; failed = false; detail = ""
         status = operation == .printJob ? "Preparing pages…" : "Contacting printer…"
         Task { @MainActor in
@@ -160,7 +184,7 @@ struct PrintDesk: View {
                 if operation == .printJob {
                     job = nil
                     stream = try await Task.detached(priority:.userInitiated) {
-                        try Raster.render(input,dpi:resolution,letter:useLetter,economy:save)
+                        try Raster.render(input,dpi:resolution,letter:useLetter,economy:save,fitContent:enlarge)
                     }.value
                     status = "Sending print job…"
                 }

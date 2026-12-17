@@ -2,13 +2,42 @@ import UIKit
 import ImageIO
 
 enum Raster {
-    // A nil input creates a built-in alignment sheet. Never upload a document for conversion.
-    static func render(_ input: Data?, dpi: Int, letter: Bool, economy: Bool) throws -> Data {
-        let pdf = input.flatMap { bytes -> CGPDFDocument? in
-            guard bytes.prefix(1024).range(of: Data("%PDF-".utf8)) != nil,
-                  let provider = CGDataProvider(data: bytes as CFData) else { return nil }
-            return CGPDFDocument(provider)
+    private static func openPDF(_ input: Data?) -> CGPDFDocument? {
+        guard let input, let provider = CGDataProvider(data: input as CFData) else { return nil }
+        return CGPDFDocument(provider)
+    }
+
+    static func pdfPageCount(_ input: Data) throws -> Int? {
+        guard let pdf = openPDF(input) else {
+            if input.prefix(1024).range(of: Data("%PDF-".utf8)) != nil {
+                throw PrintError.message("Could not open this PDF.")
+            }
+            return nil
         }
+        guard pdf.isUnlocked, pdf.allowsPrinting, (1...20).contains(pdf.numberOfPages) else {
+            throw PrintError.message("Use a printable, unlocked PDF of 1–20 pages.")
+        }
+        return pdf.numberOfPages
+    }
+
+    // Find visible ink in the top-down grayscale bitmap, then convert to Quartz coordinates.
+    private static func inkBounds(_ ctx: CGContext) -> CGRect? {
+        guard let pixels = ctx.data?.assumingMemoryBound(to: UInt8.self) else { return nil }
+        let w = ctx.width, h = ctx.height, stride = ctx.bytesPerRow
+        var left = w, right = -1, top = h, bottom = -1
+        for y in 0..<h {
+            for x in 0..<w where pixels[y * stride + x] < 245 {
+                left = min(left, x); right = max(right, x)
+                top = min(top, y); bottom = max(bottom, y)
+            }
+        }
+        guard right >= left, bottom >= top else { return nil }
+        return CGRect(x: left, y: h - bottom - 1, width: right - left + 1, height: bottom - top + 1)
+    }
+
+    // A nil input creates a built-in alignment sheet. Never upload a document for conversion.
+    static func render(_ input: Data?, dpi: Int, letter: Bool, economy: Bool, fitContent: Bool = false) throws -> Data {
+        let pdf = openPDF(input)
         var image: CGImage?
         if let pdf {
             guard pdf.isUnlocked, pdf.allowsPrinting, (1...20).contains(pdf.numberOfPages) else {
@@ -47,9 +76,24 @@ enum Raster {
                 ctx.fill(rect)
                 if let pdf {
                     guard let page = pdf.page(at:pageIndex) else { throw PrintError.message("Missing PDF page.") }
-                    ctx.clip(to:target)
-                    ctx.concatenate(page.getDrawingTransform(.cropBox,rect:target,rotate:0,preserveAspectRatio:true))
-                    ctx.drawPDFPage(page)
+                    let pageTransform = page.getDrawingTransform(.cropBox, rect: target, rotate: 0, preserveAspectRatio: true)
+                    func drawPage(_ zoom: CGAffineTransform) {
+                        ctx.saveGState()
+                        ctx.clip(to: target)
+                        ctx.concatenate(zoom)
+                        ctx.concatenate(pageTransform)
+                        ctx.clip(to: page.getBoxRect(.cropBox).intersection(page.getBoxRect(.mediaBox)))
+                        ctx.drawPDFPage(page)
+                        ctx.restoreGState()
+                    }
+                    drawPage(.identity)
+                    if fitContent, let ink = inkBounds(ctx),
+                       let zoom = PDFLayout.contentTransform(ink: ink, target: target) {
+                        // Render the original PDF again at the enlarged scale, not a magnified bitmap.
+                        ctx.setFillColor(gray: 1, alpha: 1)
+                        ctx.fill(rect)
+                        drawPage(CGAffineTransform(a: zoom.scale, b: 0, c: 0, d: zoom.scale, tx: zoom.tx, ty: zoom.ty))
+                    }
                 } else if let image {
                     let scale = min(target.width / CGFloat(image.width), target.height / CGFloat(image.height))
                     let w = CGFloat(image.width)*scale, h = CGFloat(image.height)*scale
