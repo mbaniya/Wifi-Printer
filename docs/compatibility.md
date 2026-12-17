@@ -1,25 +1,33 @@
-# Compatibility and verification
+# WiFi Printer compatibility
 
-The goal is broad compatibility, not a claim that every printer works. A printer language and a connection protocol are different. Always check printer documentation before sending a raw stream.
+Choose the connection first, then a language the printer accepts. A router that forwards raw bytes cannot translate PDF into a host-based printer language.
 
-| Feature | iOS development | Android development |
+| Capability | iOS 17+ | Android 8+ |
 |---|---|---|
-| IPP 1.1 / IPPS | Implemented | Implemented (Basic or no auth; system TLS) |
-| RAW 9100 / LPD | Implemented, unverified | Implemented, unverified |
-| DNS-SD discovery | IPP/IPPS, LPD, RAW ads | IPP/IPPS ads |
-| CUPS Get-Printers | Implemented, server must expose it | Implemented, server must expose it |
-| System AirPrint / Android print service | Platform print sheet | Platform print service |
-| Brother brlaser | Existing verified hardware path; new version unverified | Shared encoder, unverified |
-| Direct PDF | Implemented, printer must accept PDF | Implemented, printer must accept PDF |
-| PCL 5 monochrome / PostScript | Experimental encoders | Experimental encoders |
-| PWG Raster, URF, PCL XL, ESC/P-R, SPL/QPDL, Canon CAPT/UFR II | Planned or subject to licensing | Planned or subject to licensing |
-| SMB, WSD, Bluetooth, USB OTG | Planned / OS limitations | Planned / OS limitations |
+| IPP 1.1 and IPPS | Basic, Digest challenge, optional certificate pin | Basic or no authentication, system TLS |
+| RAW 9100, LPR/LPD | Manual and discovered | Manual and discovered |
+| Discovery | DNS-SD, CUPS Get-Printers | DNS-SD, CUPS Get-Printers |
+| System print sheet | AirPrint | Android Print Service |
+| USB cable to phone | Use a network print server | Experimental OTG printer class 7, protocols 1 and 2 |
+| Bluetooth | No direct Bluetooth transport | Experimental paired Classic SPP only |
+| Direct PDF | Colour preserved, media, colour and sides requests via IPP | Rendered PDF with IPP media, colour and sides requests |
+| Brother raster | 300 or 600 dpi, optional toner saving | 300 dpi, optional toner saving |
+| PCL 5 mono, PostScript | Experimental | Experimental |
+| PWG Raster and Apple Raster (URF) | 8-bit grayscale, simplex | 8-bit grayscale, simplex |
+| Layout | A4, A5, Letter, rotation, 25–100% scale | A4, A5, Letter, rotation, 25–100% scale |
+| Input | Files, Photos, Open In, Share extension, multi-page camera scan | Files, Share, Open With, single camera photo |
+| Printer profiles | Device Keychain, separate Share profiles | Android Keystore, session-only USB selection |
+
+Select the required resolution and paper in the printer as well. IPP servers can ignore requests. Use one copy at a time for odd-page duplex jobs. Select copies and duplex again in the system print sheet if you use that path. Documents up to 32 MB and 20 PDF pages are supported, with up to 10 copies, 100 output pages and 48 MB of encoded data per direct job. Smaller jobs are recommended on memory-constrained devices and in the iOS extension.
 
 ## Hardware evidence
 
-- Brother DCP-1510 + Nokia G-0425G-B: physical iOS test page and document printing on v0.1; plain IPP, port 631, CUPS queue, authenticated raw Brother stream. Exact profile details are user-specific.
-- Other models: not yet physically verified. Standard languages provide potential compatibility, not proof.
-- Wi-Fi Direct: connect the phone to the printer's own Wi-Fi access point if the OS and printer support it, then discover or manually configure an endpoint.
+The earlier iOS app physically printed on a Brother DCP-1510 via a Nokia G-0425G-B USB print server. For that setup, select Brother raster, 300 dpi, A4, IPP port 631 and the actual CUPS queue. Match the job format and login mode to the working profile. Permit cleartext only on trusted Wi-Fi. Other models and v0.2 require device testing.
 
-## Report a compatible printer
-Include model, firmware, transport, print language, paper/quality, version, and physical outcome. Do not include passwords, serial numbers, personal documents or private network addresses. Indicate whether the configuration was physically tested. 
+Automated tests use CUPS to decode sample pages in both grayscale formats. A separate decoder checks the Brother stream. Physical testing is still needed for each printer.
+
+Wi-Fi Direct works by joining the printer's Wi-Fi first. Support depends on its print service. The app does not implement SMB print spooling, WS-Print, Bluetooth LE, proprietary vendor conversion or remote scanner control. Phone camera capture is independent of the printer scanner.
+
+## Report a test
+
+Include model, firmware, transport, print language, paper, app version and physical results. Omit passwords, serial numbers, personal documents and private addresses.
