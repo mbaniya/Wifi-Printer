@@ -6,6 +6,9 @@ targets:
   PrintConf:
     type: application
     platform: iOS
+    dependencies:
+      - target: PrintShare
+        embed: true
     sources: [App, Core, Driver]
     settings:
       base:
@@ -16,11 +19,13 @@ targets:
         ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
         TARGETED_DEVICE_FAMILY: "1,2"
         MARKETING_VERSION: "0.2.0"
-        CURRENT_PROJECT_VERSION: 4
+        CURRENT_PROJECT_VERSION: 5
     info:
       path: Info.plist
       properties:
         CFBundleDisplayName: WiFi Printer
+        CFBundleShortVersionString: "$(MARKETING_VERSION)"
+        CFBundleVersion: "$(CURRENT_PROJECT_VERSION)"
         NSCameraUsageDescription: Scan paper documents for printing on this device.
         LSSupportsOpeningDocumentsInPlace: true
         CFBundleDocumentTypes:
@@ -35,6 +40,44 @@ targets:
           NSAllowsArbitraryLoads: true
         UILaunchScreen: {}
         UISupportedInterfaceOrientations: [UIInterfaceOrientationPortrait, UIInterfaceOrientationLandscapeLeft, UIInterfaceOrientationLandscapeRight]
+  PrintShare:
+    type: app-extension
+    platform: iOS
+    sources:
+      - path: App
+        excludes: [Assets.xcassets, DocumentScanner.swift]
+      - Share
+      - Core
+      - Driver
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.mbaniya.PrintConf.Share
+        SWIFT_VERSION: "5.0"
+        CLANG_CXX_LANGUAGE_STANDARD: c++17
+        SWIFT_OBJC_BRIDGING_HEADER: Driver/PrintDriver.h
+        TARGETED_DEVICE_FAMILY: "1,2"
+        APPLICATION_EXTENSION_API_ONLY: YES
+        SWIFT_ACTIVE_COMPILATION_CONDITIONS: "$(inherited) PRINT_SHARE"
+        MARKETING_VERSION: "0.2.0"
+        CURRENT_PROJECT_VERSION: 5
+        SKIP_INSTALL: YES
+    info:
+      path: Share-Info.plist
+      properties:
+        CFBundleDisplayName: WiFi Printer
+        CFBundleShortVersionString: "$(MARKETING_VERSION)"
+        CFBundleVersion: "$(CURRENT_PROJECT_VERSION)"
+        NSLocalNetworkUsageDescription: Send documents directly to a printer on your Wi-Fi.
+        NSBonjourServices: [_ipp._tcp, _ipps._tcp, _printer._tcp, _pdl-datastream._tcp]
+        NSAppTransportSecurity:
+          NSAllowsLocalNetworking: true
+          NSAllowsArbitraryLoads: true
+        NSExtension:
+          NSExtensionPointIdentifier: com.apple.share-services
+          NSExtensionPrincipalClass: "$(PRODUCT_MODULE_NAME).ShareController"
+          NSExtensionAttributes:
+            NSExtensionActivationRule: >-
+              extensionItems.@count == 1 AND SUBQUERY(extensionItems, $item, $item.attachments.@count == 1 AND SUBQUERY($item.attachments, $attachment, ANY $attachment.registeredTypeIdentifiers UTI-CONFORMS-TO "com.adobe.pdf" OR ANY $attachment.registeredTypeIdentifiers UTI-CONFORMS-TO "public.image").@count == 1).@count == 1
 schemes:
   PrintConf:
     build:

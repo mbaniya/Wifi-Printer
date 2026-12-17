@@ -6,12 +6,18 @@ import PhotosUI
 import VisionKit
 import ImageIO
 
+#if !PRINT_SHARE
 @main
 struct PrintConfApp: App {
     var body: some Scene { WindowGroup { PrintDesk() } }
 }
 
+#endif
+
 struct PrintDesk: View {
+    var sharedFile: Data? = nil
+    var sharedName = ""
+    var finish: (() -> Void)? = nil
     @AppStorage("host") private var host = ""
     @AppStorage("port") private var port = "631"
     @AppStorage("queue") private var path = "/ipp/print"
@@ -65,6 +71,18 @@ struct PrintDesk: View {
 
 
     var body: some View {
+        VStack(spacing:0) {
+            if let finish {
+                HStack {
+                    Text("Share uses its own saved printers.").font(.caption)
+                    Spacer()
+                    Button("Done",action:finish).disabled(busy)
+                }.padding(.horizontal)
+            }
+            tabs
+        }
+    }
+    private var tabs: some View {
         TabView(selection: $tab) {
         NavigationStack {
             Form {
@@ -93,11 +111,13 @@ struct PrintDesk: View {
                 }
                 Section("Quick actions") {
                     Button("Printer setup") { tab = 1 }
+                    #if !PRINT_SHARE
                     PhotosPicker(selection: $photo, matching: .images) { Label("Choose photo", systemImage: "photo") }
                     if VNDocumentCameraViewController.isSupported {
                         Button { scanning = true } label: { Label("Scan with camera",systemImage:"doc.viewfinder") }
                     }
                     Button("System AirPrint") { nativePrint() }.disabled(document == nil || selectedPages.isEmpty)
+                    #endif
                 }.disabled(busy)
                 Section("Document") {
                     Button { picking = true } label: {
@@ -157,6 +177,7 @@ struct PrintDesk: View {
                 if case .success(let url) = result { open(url) }
                 retry = nil
             }
+            #if !PRINT_SHARE
             .fullScreenCover(isPresented:$scanning) {
                 DocumentScanner { result in
                     scanning = false
@@ -165,6 +186,7 @@ struct PrintDesk: View {
                     } catch { showError(error) }
                 }.ignoresSafeArea()
             }
+            #endif
             .confirmationDialog(confirmationTitle,
                                 isPresented:$confirm,titleVisibility:.visible) {
                 Button("Print") { send(.printJob) }
@@ -239,12 +261,22 @@ struct PrintDesk: View {
                     }
                 }.onDelete { offsets in history.remove(atOffsets: offsets); LocalStore.write(history, "history") }
                 Button("Clear history", role: .destructive) { history = []; LocalStore.write(history, "history") }
+                Section("About") {
+                    let info = Bundle.main.infoDictionary
+                    let version = info?["CFBundleShortVersionString"] as? String ?? ""
+                    let number = info?["CFBundleVersion"] as? String ?? ""
+                    Text("WiFi Printer \(version) (\(number))")
+                }
             }.navigationTitle("Jobs")
         }.tabItem { Label("Jobs", systemImage: "clock") }.tag(2)
         }.tint(.teal)
         .onAppear {
             guard !restored else { return }
             restored = true
+            if let sharedFile {
+                do { try accept(sharedFile,name:sharedName) }
+                catch { showError(error) }
+            }
             if let p = profiles.first(where:{ $0.id.uuidString == preferred }) ?? profiles.first { load(p) }
             credentialEndpoint = endpoint
         }
@@ -414,6 +446,7 @@ struct PrintDesk: View {
             } catch { showError(error) }
         }
     }
+    #if !PRINT_SHARE
     private func nativePrint() {
         guard let document else { return }
         let pages = selectedPages.sorted(), layout = sheet
@@ -431,6 +464,7 @@ struct PrintDesk: View {
             } catch { showError(error) }
         }
     }
+    #endif
     private func record(_ state: String, name: String, pages: Int) {
         let entry = PrintRecord(name:name,pages:pages,status:state,printer:profileName.isEmpty ? host : profileName,
                                 selection:selectedPages.sorted(),copies:copies,test:document == nil)

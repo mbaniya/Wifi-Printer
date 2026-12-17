@@ -23,6 +23,7 @@ jobs:
           xcodebuild -project PrintConf.xcodeproj -scheme PrintConf -configuration Release -destination 'generic/platform=iOS' -derivedDataPath build CODE_SIGNING_ALLOWED=NO build
           mkdir Payload
           cp -R build/Build/Products/Release-iphoneos/PrintConf.app Payload/
+          python3 ../scripts/check-ipa.py Payload/PrintConf.app
           zip -qr WiFi-Printer-unsigned.ipa Payload
       - uses: actions/upload-artifact@v4
         with:

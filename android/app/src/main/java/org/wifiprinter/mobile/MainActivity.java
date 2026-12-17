@@ -76,6 +76,7 @@ public class MainActivity extends Activity {
         button(settings,"Validate IPP settings",()->submit(false,false,true));
         label(settings,"Choose a print language supported by the printer. USB and Bluetooth require a compatible raw printer. IPP offers duplex and colour with Direct PDF.");
         history=label(jobs,getPreferences(0).getString("jobs","No jobs"));button(jobs,"Clear history",()->{getPreferences(0).edit().remove("jobs").apply();history.setText("No jobs");recent.setText("No recent jobs");});
+        label(jobs,"WiFi Printer 0.2.0 · build 5");
         restore();
         android.text.TextWatcher watcher=new android.text.TextWatcher(){public void beforeTextChanged(CharSequence s,int st,int c,int a){}public void onTextChanged(CharSequence s,int st,int before,int count){if(!loading&&!credentialEndpoint.equals(endpoint())){clearLogin();}}public void afterTextChanged(android.text.Editable e){}};
         for(EditText f:new EditText[]{host,port,path,user})f.addTextChangedListener(watcher);
@@ -276,7 +277,11 @@ public class MainActivity extends Activity {
             boolean flip=false;
             try{
                 android.media.ExifInterface exif=new android.media.ExifInterface(new ByteArrayInputStream(input));
-                angle+=exif.getRotationDegrees();flip=exif.isFlipped();
+                int orientation=exif.getAttributeInt(android.media.ExifInterface.TAG_ORIENTATION,1);
+                if(orientation>=1&&orientation<=8){
+                    angle+=new int[]{0,0,0,180,180,270,90,90,270}[orientation];
+                    flip=orientation==2||orientation==4||orientation==5||orientation==7;
+                }
             }catch(IOException ignored){}
             canvas.drawBitmap(b,fitMatrix(b.getWidth(),b.getHeight(),width,height,layout,angle,flip),paint);
             b.recycle();
