@@ -28,7 +28,7 @@ final class PrinterDiscovery: NSObject, ObservableObject, NetServiceBrowserDeleg
         guard let name = sender.hostName, sender.port > 0 else { return }
         let host = name.hasSuffix(".") ? String(name.dropLast()) : name
         let txt = sender.txtRecordData().map { NetService.dictionary(fromTXTRecord:$0) } ?? [:]
-        let rp = txt["rp"].flatMap { String(data:$0,encoding:.utf8) } ?? "ipp/print"
+        let rp = txt["rp"].flatMap { String(data:$0,encoding:.utf8) } ?? (sender.type.contains("_printer.") ? "lp" : "ipp/print")
         let raw = sender.type.contains("pdl-datastream"), lpr = sender.type.contains("_printer.")
         let formats = txt["pdl"].flatMap { String(data:$0,encoding:.utf8) } ?? ""
         let model = txt["ty"].flatMap { String(data:$0,encoding:.utf8) } ?? sender.name

@@ -22,6 +22,8 @@ public enum PrintFormat: String, CaseIterable, Identifiable, Sendable {
     case raw = "application/vnd.cups-raw"
     case octet = "application/octet-stream"
     case pdf = "application/pdf"
+    case pwg = "image/pwg-raster"
+    case urf = "image/urf"
     case pcl = "application/vnd.hp-PCL"
     case postscript = "application/postscript"
     public var id: String { rawValue }
@@ -37,6 +39,9 @@ public struct PrinterConfiguration: Sendable {
     public let allowPlain: Bool
     public let fingerprint: String
     public let format: PrintFormat
+    public var sides: String?
+    public var colorMode: String?
+    public var media: String?
 
     public init(host: String, port: Int, path: String, transport: PrinterProtocol,
                 auth: Authentication, username: String, password: String,
@@ -130,7 +135,7 @@ public struct IPPResponse: Sendable {
             0x0507:"Server busy"]
         var lines = ["IPP \(statusCode) — \(known[status] ?? (accepted ? "Accepted" : "Rejected"))"]
         let relevant = ["status-message", "printer-name", "printer-info", "printer-make-and-model",
-                        "printer-state", "printer-state-reasons", "printer-is-accepting-jobs",
+                        "sides-supported", "print-color-mode-supported", "printer-state", "printer-state-reasons", "printer-is-accepting-jobs",
                         "document-format-supported", "uri-authentication-supported", "uri-security-supported",
                         "job-id", "job-state", "job-state-reasons", "job-state-message"]
         for name in relevant {
@@ -164,7 +169,7 @@ public enum IPPCodec {
         return Data([tag]) + u16(UInt16(key.count)) + key + u16(UInt16(value.count)) + value
     }
     public static func request(_ config: PrinterConfiguration, operation: IPPOperation,
-                               requestID: UInt32, jobID: Int? = nil, jobName: String = "Print-conf",
+                               requestID: UInt32, jobID: Int? = nil, jobName: String = "WiFi Printer",
                                document: Data? = nil) throws -> Data {
         let uri = try config.url(asIPP: true).absoluteString
         var data = Data([1, 1]) + u16(operation.rawValue) + u32(requestID) + Data([1])
@@ -183,6 +188,12 @@ public enum IPPCodec {
         case .printJob, .validateJob:
             try string(0x42, "job-name", String(jobName.prefix(120)))
             try string(0x49, "document-format", config.format.rawValue)
+            if config.format == .pdf, config.sides != nil || config.colorMode != nil || config.media != nil {
+                data.append(2)
+                if let sides = config.sides { try string(0x44,"sides",sides) }
+                if let color = config.colorMode { try string(0x44,"print-color-mode",color) }
+                if let media = config.media { try string(0x44,"media",media) }
+            }
         case .getPrinterAttributes, .getJobAttributes, .getPrinters:
             try string(0x44, "requested-attributes", "all")
         }

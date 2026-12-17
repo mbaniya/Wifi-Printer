@@ -3,6 +3,8 @@ import UniformTypeIdentifiers
 import PDFKit
 import UIKit
 import PhotosUI
+import VisionKit
+import ImageIO
 
 @main
 struct PrintConfApp: App {
@@ -21,13 +23,21 @@ struct PrintDesk: View {
     @State private var pin = ""
     @State private var allowPlain = false
     @State private var dpi = 300
-    @State private var letter = false
+    @State private var sheet = Sheet()
+    @State private var scanning = false
+    @State private var retry: PrintRecord?
+    @State private var sides = "Default"
+    @State private var colour = "Default"
+    @AppStorage("preferredProfile") private var preferred = ""
+    @State private var restored = false
+    @State private var trackedRecord: UUID?
+    @Environment(\.scenePhase) private var phase
     @State private var economy = false
     @State private var picking = false
     @State private var document: Data?
     @State private var filename = ""
     @State private var pdfPages: Int? = nil
-    @State private var fitContent = true
+
     @State private var job: Int?
     @State private var busy = false
     @State private var confirm = false
@@ -52,7 +62,7 @@ struct PrintDesk: View {
     @State private var showDiscovery = false
     @State private var credentialEndpoint = ""
     @State private var remembered = false
-    @State private var landscape = false
+
 
     var body: some View {
         TabView(selection: $tab) {
@@ -77,14 +87,17 @@ struct PrintDesk: View {
                 }
                 Section("Recent jobs") {
                     ForEach(history.prefix(3)) { r in
-                        VStack(alignment:.leading) { Text(r.name); Text("\(r.pages) sheets • \(r.status)").font(.caption) }
+                        VStack(alignment:.leading) { Text(r.name); Text("\(r.pages) pages • \(r.status)").font(.caption) }
                     }
                     Button("View all jobs") { tab = 2 }
                 }
                 Section("Quick actions") {
                     Button("Printer setup") { tab = 1 }
                     PhotosPicker(selection: $photo, matching: .images) { Label("Choose photo", systemImage: "photo") }
-                    Button("System AirPrint") { nativePrint() }.disabled(document == nil)
+                    if VNDocumentCameraViewController.isSupported {
+                        Button { scanning = true } label: { Label("Scan with camera",systemImage:"doc.viewfinder") }
+                    }
+                    Button("System AirPrint") { nativePrint() }.disabled(document == nil || selectedPages.isEmpty)
                 }.disabled(busy)
                 Section("Document") {
                     Button { picking = true } label: {
@@ -94,7 +107,7 @@ struct PrintDesk: View {
                         Text(pdfPages.map { $0 == 1 ? "1 page" : "\($0) pages" } ?? "1 image")
                             .font(.subheadline).foregroundStyle(.secondary)
                         if pdfPages != nil {
-                            Toggle("Enlarge PDF content", isOn: $fitContent)
+                            Toggle("Enlarge PDF content", isOn: $sheet.enlarge)
                             Text("Fits visible content to paper by removing excess blank margins. Turn off to preserve the original PDF layout.")
                                 .font(.caption).foregroundStyle(.secondary)
                         }
@@ -111,24 +124,14 @@ struct PrintDesk: View {
                         }
                         Button("Use test page instead") { document = nil; filename = ""; pdfPages = nil; selectedPages = [1] }
                     }
-                    Picker("Paper",selection:$letter) {
-                        Text("A4").tag(false)
-                        Text("US Letter").tag(true)
-                    }
-                    Picker("Resolution",selection:$dpi) {
-                        Text("300 dpi").tag(300)
-                        Text("600 dpi").tag(600)
-                    }
-                    Stepper("Copies: \(copies)", value: $copies, in: 1...10)
-                    Toggle("Landscape content", isOn: $landscape)
-                    Toggle("Save toner",isOn:$economy)
+                    layoutControls
                 }.disabled(busy)
                 Section {
                     Button { confirm = true } label: {
                         Label(document == nil ? "Print test page" : "Print document",systemImage:"printer")
                             .frame(maxWidth:.infinity).padding(.vertical,5)
                     }.buttonStyle(.borderedProminent).disabled(busy || selectedPages.isEmpty || host.isEmpty)
-                } footer: { Text("Processed on this iPhone. The printer receives a monochrome copy over your local network.") }
+                } footer: { Text("Rendered on this device. Direct PDF preserves colour. Raster drivers print in black and white.") }
             }
             .navigationTitle("WiFi Printer").tint(.teal)
             .scrollDismissesKeyboard(.interactively)
@@ -136,7 +139,7 @@ struct PrintDesk: View {
                 Task {
                     do {
                         guard let data = try await item?.loadTransferable(type: Data.self), data.count <= 32*1024*1024 else { throw PrintError.message("Choose a photo up to 32 MB.") }
-                        document = data; filename = "Photo"; pdfPages = nil; selectedPages = [1]; previewPage = 1
+                        try accept(data, name:"Photo")
                     } catch { showError(error) }
                 }
             }
@@ -144,31 +147,23 @@ struct PrintDesk: View {
                 NavigationStack {
                     VStack {
                         if let document {
-                            RasterPreview(data: document, page: previewPage, fitContent: fitContent, letter: letter, landscape: landscape)
+                            RasterPreview(data: document, page: previewPage, sheet: sheet)
                             Stepper("Page \(previewPage) of \(pdfPages ?? 1)", value: $previewPage, in: 1...(pdfPages ?? 1)).padding()
                         }
                     }.navigationTitle("Print preview").toolbar { ToolbarItem(placement: .confirmationAction) { Button("Done") { preview = false } } }
                 }
             }
             .fileImporter(isPresented:$picking,allowedContentTypes:[.pdf,.image]) { result in
-                do {
-                    let url = try result.get()
-                    let access = url.startAccessingSecurityScopedResource()
-                    defer { if access { url.stopAccessingSecurityScopedResource() } }
-                    guard let size = try url.resourceValues(forKeys:[.fileSizeKey]).fileSize,
-                          size > 0, size <= 32*1024*1024 else {
-                        throw PrintError.message("Choose a file up to 32 MB.")
-                    }
-                    let bytes = try Data(contentsOf:url)
-                    let pages = try Raster.pdfPageCount(bytes)
-                    if url.pathExtension.lowercased() == "pdf" && pages == nil {
-                        throw PrintError.message("Could not open this PDF.")
-                    }
-                    document = bytes
-                    pdfPages = pages
-                    selectedPages = Set(1...(pages ?? 1)); previewPage = 1
-                    filename = url.lastPathComponent
-                } catch { document = nil; filename = ""; pdfPages = nil; showError(error) }
+                if case .success(let url) = result { open(url) }
+                retry = nil
+            }
+            .fullScreenCover(isPresented:$scanning) {
+                DocumentScanner { result in
+                    scanning = false
+                    do {
+                        if let result { try accept(result.get(),name:"Camera scan.pdf") }
+                    } catch { showError(error) }
+                }.ignoresSafeArea()
             }
             .confirmationDialog(confirmationTitle,
                                 isPresented:$confirm,titleVisibility:.visible) {
@@ -182,16 +177,19 @@ struct PrintDesk: View {
                     ForEach(profiles) { p in
                         Button { load(p) } label: { VStack(alignment: .leading) { Text(p.name); Text(p.host + ":" + p.port).font(.caption) } }
                     }.onDelete { offsets in
-                        for index in offsets { LocalStore.removePassword(profiles[index].id.uuidString) }
+                        for index in offsets {
+                            let id = profiles[index].id.uuidString
+                            LocalStore.removePassword(id)
+                            if id == preferred { resetPrinter() }
+                        }
                         profiles.remove(atOffsets: offsets); LocalStore.write(profiles, "profiles")
                     }
-                    Button("New printer") {
-                        profileName = ""; host = ""; path = "/ipp/print"; port = "631"; password = ""; username = ""; pin = ""; allowPlain = false; remembered = false; driver = "Choose driver"; suggestedDriver = nil
-                    }
+                    Button("New printer") { resetPrinter() }
                     Button("Discover network printers") { discovery.start(); showDiscovery = true }
                     Button("Find shared CUPS queues") { findQueues() }.disabled(host.isEmpty || busy || wire != "IPP / IPPS")
-                    ForEach(queueResults, id: \.self) { value in Button(value) { path = value } }
+                    ForEach(queueResults, id: \.self) { value in Button(value) { path = value; credentialEndpoint = endpoint; queueResults = [] } }
                 }
+                .disabled(busy)
                 Section("Manual configuration") {
                     TextField("Printer name", text: $profileName)
                     connection
@@ -209,16 +207,13 @@ struct PrintDesk: View {
                     if !detail.isEmpty { Text(detail).font(.caption).textSelection(.enabled) }
                 }.disabled(busy)
             }.navigationTitle("Printers")
-            .onChange(of: password) { _, _ in credentialEndpoint = endpoint }
-            .onChange(of: endpoint) { old, new in
-                if !credentialEndpoint.isEmpty && credentialEndpoint != new { password = ""; pin = ""; remembered = false; allowPlain = false; credentialEndpoint = new }
-            }
             .sheet(isPresented: $showDiscovery, onDismiss: { discovery.stop() }) {
                 NavigationStack {
                     List {
                         Text("Advertised services only. For hidden USB queues, enter the router address and use Find shared CUPS queues.").font(.caption)
                         ForEach(discovery.results) { result in
                             Button {
+                                resetPrinter()
                                 host = result.host; port = String(result.port); path = result.path; profileName = result.name
                                 transport = result.secure ? .ipps : .ipp
                                 wire = result.wire
@@ -233,27 +228,109 @@ struct PrintDesk: View {
         NavigationStack {
             List {
                 ForEach(history) { record in
-                    VStack(alignment: .leading) { Text(record.name).font(.headline); Text("\(record.pages) sheets • \(record.status)").font(.subheadline); Text(record.date.formatted()).font(.caption) }
+                    VStack(alignment: .leading) { Text(record.name).font(.headline); Text("\(record.pages) pages • \(record.status)").font(.subheadline); Text(record.date.formatted()).font(.caption)
+                        if let printer = record.printer { Text(printer).font(.caption) }
+                        Button(record.test == true ? "Prepare another test" : "Choose file to reprint") {
+                            tab = 0
+                            if record.test == true {
+                                document = nil; filename = ""; pdfPages = nil; selectedPages = [1]; copies = record.copies ?? 1
+                            } else { retry = record; picking = true }
+                        }.buttonStyle(.borderless).disabled(busy)
+                    }
                 }.onDelete { offsets in history.remove(atOffsets: offsets); LocalStore.write(history, "history") }
                 Button("Clear history", role: .destructive) { history = []; LocalStore.write(history, "history") }
             }.navigationTitle("Jobs")
         }.tabItem { Label("Jobs", systemImage: "clock") }.tag(2)
         }.tint(.teal)
         .onAppear {
-            if let p = profiles.first { load(p) }
+            guard !restored else { return }
+            restored = true
+            if let p = profiles.first(where:{ $0.id.uuidString == preferred }) ?? profiles.first { load(p) }
+            credentialEndpoint = endpoint
+        }
+        .onOpenURL { url in
+            guard !busy, url.isFileURL else { return }
+            tab = 0; preview = false; confirm = false; retry = nil; open(url)
+        }
+        .onChange(of: phase) { _, state in if state != .active { reveal = false } }
+        .onChange(of: endpoint) { _, new in
+            job = nil; suggestedDriver = nil; queueResults = []; detail = ""; reveal = false
+            if credentialEndpoint != new {
+                password = ""; pin = ""; remembered = false; allowPlain = false; credentialEndpoint = new
+            }
         }
         .onChange(of: tab) { _, _ in reveal = false }
     }
 
+    @ViewBuilder private var layoutControls: some View {
+        Picker("Paper",selection:$sheet.paper) {
+            ForEach(Paper.allCases,id: \.self) { Text($0.title).tag($0) }
+        }
+        if driver != "Direct PDF" {
+            Picker("Resolution",selection:$dpi) {
+                Text("300 dpi").tag(300)
+                Text("600 dpi").tag(600)
+            }
+        }
+        Stepper("Copies: \(copies)",value:$copies,in:1...10)
+        Stepper("Scale: \(sheet.percent)%",value:$sheet.percent,in:25...100,step:5)
+        Toggle("Rotate content 90°",isOn:$sheet.rotate)
+        if driver == "Brother raster" { Toggle("Save toner",isOn:$economy) }
+        if driver == "Direct PDF" && wire == "IPP / IPPS" {
+            Picker("Sides",selection:$sides) {
+                ForEach(["Default","One side","Long edge","Short edge"],id: \.self) { Text($0) }
+            }
+            Picker("Colour",selection:$colour) {
+                ForEach(["Default","Colour","Monochrome"],id: \.self) { Text($0) }
+            }
+            Text("Use Check connection to see what the printer supports. Some servers ignore options. For duplex copies with odd page counts, send one copy at a time.").font(.caption)
+        }
+    }
+    private func open(_ url: URL) {
+        do {
+            let access = url.startAccessingSecurityScopedResource()
+            defer { if access { url.stopAccessingSecurityScopedResource() } }
+            guard let size = try url.resourceValues(forKeys:[.fileSizeKey]).fileSize,
+                  size > 0, size <= 32*1024*1024 else { throw PrintError.message("Choose a file up to 32 MB.") }
+            try accept(Data(contentsOf:url),name:url.lastPathComponent)
+        } catch { showError(error) }
+    }
+    private func accept(_ data: Data, name: String) throws {
+        guard !data.isEmpty, data.count <= 32*1024*1024 else { throw PrintError.message("Use a file up to 32 MB.") }
+        let count = try Raster.pdfPageCount(data)
+        if count == nil {
+            guard let source = CGImageSourceCreateWithData(data as CFData,nil), CGImageSourceGetCount(source)>0 else {
+                throw PrintError.message("Choose a valid PDF or photo.")
+            }
+        }
+        document = data; filename = name; pdfPages = count; previewPage = 1
+        selectedPages = Set(1...(count ?? 1)); copies = 1
+        if let retry, retry.name == name, let selection = retry.selection, !selection.isEmpty,
+           Set(selection).isSubset(of:selectedPages) {
+            selectedPages = Set(selection); copies = retry.copies ?? 1
+        }
+        retry = nil; failed = false; detail = ""; status = "Ready for review"
+    }
+    private func resetPrinter() {
+        preferred = ""; profileName = ""; host = ""; path = "/ipp/print"; port = "631"
+        password = ""; username = ""; pin = ""; allowPlain = false; remembered = false
+        driver = "Choose driver"; suggestedDriver = nil; wire = "IPP / IPPS"; transport = .ipps
+        auth = .none; format = .octet; job = nil; queueResults = []; reveal = false
+        sides = "Default"; colour = "Default"; credentialEndpoint = endpoint
+    }
     private var confirmationTitle: String {
         guard document != nil else { return copies == 1 ? "Print one test sheet?" : "Print \(copies) test sheets?" }
         let count = selectedPages.count * copies
-        return count == 1 ? "Print 1 page?" : "Print \(count) sheets?"
+        return count == 1 ? "Print 1 page?" : "Print \(count) pages?"
     }
 
     @ViewBuilder private var connection: some View {
         Group {
-            Picker("Connection", selection: $wire) {
+            Picker("Connection", selection: Binding(get: { wire }, set: { next in
+                guard next != wire else { return }
+                wire = next; port = next == "RAW 9100" ? "9100" : next == "LPR / LPD" ? "515" : "631"
+                path = next == "LPR / LPD" ? "lp" : "/ipp/print"; auth = .none; username = ""
+            })) {
                 ForEach(["IPP / IPPS", "RAW 9100", "LPR / LPD"], id: \.self) { Text($0) }
             }
             Text("Typical ports: IPP 631, RAW 9100, LPD 515.").font(.caption)
@@ -266,12 +343,13 @@ struct PrintDesk: View {
             TextField("Port",text:$port).keyboardType(.numberPad)
             if wire != "RAW 9100" { TextField("Queue path / name",text:$path,axis:.vertical) }
             if wire != "IPP / IPPS" || transport == .ipp {
-                Toggle("Allow unencrypted IPP",isOn:$allowPlain)
+                Toggle("Allow unencrypted connection",isOn:$allowPlain)
                 Text("Only use on trusted Wi-Fi. Others could read your document and Basic password. Use a unique printer password.").font(.caption)
             } else {
                 TextField("Verified SHA-256 pin (optional)",text:$pin,axis:.vertical)
                 Text("Leave blank for system trust. Enter a fingerprint only after verifying it independently.").font(.caption)
             }
+            if wire == "IPP / IPPS" {
             Picker("Login",selection:$auth) {
                 ForEach(Authentication.allCases) { Text($0.rawValue).tag($0) }
             }
@@ -282,8 +360,9 @@ struct PrintDesk: View {
                     Button { reveal.toggle() } label: { Image(systemName: reveal ? "eye.slash" : "eye") }.buttonStyle(.borderless).accessibilityLabel(reveal ? "Hide password" : "Show password")
                 }
             }
+            }
             Picker("Driver / print language", selection: $driver) {
-                ForEach(["Choose driver", "Brother raster", "Direct PDF", "PCL 5 monochrome", "PostScript"], id: \.self) { Text($0) }
+                ForEach(["Choose driver", "Brother raster", "Direct PDF", "PCL 5 monochrome", "PostScript", "PWG Raster", "Apple Raster (URF)"], id: \.self) { Text($0) }
             }
             if driver == "Brother raster" && wire == "IPP / IPPS" {
                 Picker("Job format",selection:$format) {
@@ -306,13 +385,15 @@ struct PrintDesk: View {
             guard !host.isEmpty, let p = Int(port), (1...65535).contains(p) else { throw PrintError.message("Enter a valid address and port.") }
             let name = profileName.isEmpty ? host : profileName
             let old = profiles.first { $0.name == name && $0.host == host && $0.path == path && $0.port == port && $0.wire == wire && $0.transport == transport.rawValue && $0.username == username }
-            let profile = SavedPrinter(id: old?.id ?? UUID(), name:name, host:host, port:port, path:path, transport:transport.rawValue, auth:auth.rawValue, username:username, fingerprint:pin, format:format.rawValue, driver:driver, wire:wire)
-            if remembered { try LocalStore.savePassword(password, profile.id.uuidString) } else { LocalStore.removePassword(profile.id.uuidString) }
+            let profile = SavedPrinter(id: old?.id ?? UUID(), paper:sheet.paper, resolution:dpi, name:name, host:host, port:port, path:path, transport:transport.rawValue, auth:auth.rawValue, username:username, fingerprint:pin, format:format.rawValue, driver:driver, wire:wire)
+            if remembered && auth != .none && !password.isEmpty { try LocalStore.savePassword(password, profile.id.uuidString) } else { LocalStore.removePassword(profile.id.uuidString) }
             profiles.removeAll { $0.id == profile.id }; profiles.insert(profile, at:0); LocalStore.write(profiles, "profiles")
-            profileName = name; status = "Printer saved"; failed = false
+            preferred = profile.id.uuidString; profileName = name; status = "Printer saved"; failed = false
         } catch { showError(error) }
     }
     private func load(_ p: SavedPrinter) {
+        preferred = p.id.uuidString; sheet.paper = p.paper ?? .a4; dpi = p.resolution ?? 300
+        sides = "Default"; colour = "Default"; reveal = false
         wire = p.wire; host = p.host; port = p.port; path = p.path; profileName = p.name
         transport = PrinterProtocol(rawValue:p.transport) ?? .ipps; auth = Authentication(rawValue:p.auth) ?? .none
         format = PrintFormat(rawValue:p.format) ?? .octet; driver = p.driver; username = p.username; pin = p.fingerprint
@@ -334,14 +415,27 @@ struct PrintDesk: View {
         }
     }
     private func nativePrint() {
-        guard let document, UIPrintInteractionController.canPrint(document) else { showError(PrintError.message("This file is not supported by system printing.")); return }
-        let controller = UIPrintInteractionController.shared
-        let info = UIPrintInfo(dictionary:nil); info.jobName = filename
-        controller.printInfo = info; controller.printingItem = document
-        controller.present(animated:true,completionHandler:nil)
+        guard let document else { return }
+        let pages = selectedPages.sorted(), layout = sheet
+        busy = true
+        Task { @MainActor in
+            defer { busy = false }
+            do {
+                let pdf = try await Task.detached {
+                    try Raster.directPDF(document,pages:pages,copies:1,sheet:layout)
+                }.value
+                let controller = UIPrintInteractionController.shared
+                let info = UIPrintInfo(dictionary:nil); info.jobName = filename
+                controller.printInfo = info; controller.printingItem = pdf
+                controller.present(animated:true,completionHandler:nil)
+            } catch { showError(error) }
+        }
     }
     private func record(_ state: String, name: String, pages: Int) {
-        history.insert(PrintRecord(name:name,pages:pages,status:state),at:0)
+        let entry = PrintRecord(name:name,pages:pages,status:state,printer:profileName.isEmpty ? host : profileName,
+                                selection:selectedPages.sorted(),copies:copies,test:document == nil)
+        trackedRecord = entry.id
+        history.insert(entry,at:0)
         history = Array(history.prefix(100)); LocalStore.write(history,"history")
     }
     private func showError(_ error: Error) {
@@ -356,10 +450,20 @@ struct PrintDesk: View {
             guard driver != "Choose driver" else { showError(PrintError.message("Select a compatible driver or use system AirPrint.")); return }
         }
         guard credentialEndpoint.isEmpty || credentialEndpoint == endpoint else { showError(PrintError.message("Clear or re-enter credentials for this endpoint.")); return }
-        let selectedFormat: PrintFormat = driver == "Direct PDF" ? .pdf : driver == "PostScript" ? .postscript : driver == "PCL 5 monochrome" ? .pcl : format
-        let config = self.config(format:selectedFormat)
-        let input = document, resolution = dpi, useLetter = letter, save = economy
-        let enlarge = fitContent, pages = selectedPages.sorted(), count = copies, mode = driver, connectionMode = wire, rotate = landscape
+        let formats: [String:PrintFormat] = ["Direct PDF":.pdf,"PostScript":.postscript,"PCL 5 monochrome":.pcl,"PWG Raster":.pwg,"Apple Raster (URF)":.urf]
+        let selectedFormat = formats[driver] ?? format
+        var request = self.config(format:selectedFormat)
+        if selectedFormat == .pdf && wire == "IPP / IPPS" {
+            request.sides = ["One side":"one-sided","Long edge":"two-sided-long-edge","Short edge":"two-sided-short-edge"][sides]
+            request.colorMode = ["Colour":"color","Monochrome":"monochrome"][colour]
+            request.media = ["iso_a4_210x297mm","na_letter_8.5x11in","iso_a5_148x210mm"][sheet.paper.rawValue]
+            if operation == .printJob && copies > 1 && selectedPages.count % 2 == 1 && request.sides?.hasPrefix("two-sided") == true {
+                showError(PrintError.message("Send one copy at a time for odd-page duplex jobs.")); return
+            }
+        }
+        let config = request
+        let input = document, resolution = dpi, layout = sheet, save = economy
+        let pages = selectedPages.sorted(), count = copies, mode = driver, connectionMode = wire
         let title = document == nil ? "Test page" : filename
         let total = pages.count * count
         busy = true; failed = false; detail = ""
@@ -381,7 +485,7 @@ struct PrintDesk: View {
                 if operation == .printJob {
                     job = nil
                     stream = try await Task.detached(priority:.userInitiated) {
-                        try Raster.render(input,dpi:resolution,letter:useLetter,economy:save,fitContent:enlarge,pages:pages,copies:count,language:mode,landscape:rotate)
+                        try Raster.render(input,dpi:resolution,sheet:layout,economy:save,pages:pages,copies:count,language:mode)
                     }.value
                     status = "Sending print job…"
                 }
@@ -403,7 +507,11 @@ struct PrintDesk: View {
                     job = response.jobID
                     status = "Job accepted • check the printer"
                     record(status,name:title,pages:total)
-                case .getJobAttributes: status = response.jobState ?? "Job queried"
+                case .getJobAttributes:
+                    status = response.jobState ?? "Job queried"
+                    if let i = history.firstIndex(where: { $0.id == trackedRecord }) {
+                        history[i].status = status; LocalStore.write(history,"history")
+                    }
                 }
             } catch { showError(error); if operation == .printJob { record("Failed / outcome unknown",name:title,pages:total) } }
         }

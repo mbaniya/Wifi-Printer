@@ -57,7 +57,7 @@ private final class PrinterSessionDelegate: NSObject, URLSessionTaskDelegate, @u
 }
 public enum IPPClient {
     public static func send(_ config: PrinterConfiguration, operation: IPPOperation,
-                            jobID: Int? = nil, jobName: String = "Print-conf", document: Data? = nil) async throws -> IPPResponse {
+                            jobID: Int? = nil, jobName: String = "WiFi Printer", document: Data? = nil) async throws -> IPPResponse {
         _ = try config.validated()
         let requestID = UInt32.random(in: 1...UInt32(Int32.max))
         var request = URLRequest(url: try config.url(asIPP: false))

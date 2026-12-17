@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 #include "PrintDriver.h"
+#include "GrayRaster.h"
 #include "brlaser/job.h"
 #include <algorithm>
 #include <cstdio>
@@ -9,6 +10,7 @@ struct pc_job {
     FILE *file;
     std::unique_ptr<job> encoder;
     bool failed = false;
+    int count = 0, total = 0, apple = 0;
 };
 pc_job *pc_job_create(const char *filename) {
     if (!filename) return nullptr;
@@ -22,8 +24,8 @@ pc_job *pc_job_create(const char *filename) {
     } catch (...) { fclose(file); return nullptr; }
 }
 int pc_job_add_page(pc_job *h, const uint8_t *raster, size_t length,
-                    int rows, int row_bytes, int dpi, int letter, int toner_save) {
-    if (!h || h->failed || !raster || rows <= 0 || rows > 10000 ||
+                    int rows, int row_bytes, int dpi, int paper, int toner_save) {
+    if (!h || h->failed || h->count || paper < 0 || paper > 2 || !raster || rows <= 0 || rows > 10000 ||
         row_bytes <= 0 || row_bytes > 1200 ||
         (dpi != 300 && dpi != 600) || length != size_t(rows)*size_t(row_bytes)) return 0;
     try {
@@ -34,7 +36,7 @@ int pc_job_add_page(pc_job *h, const uint8_t *raster, size_t length,
         p.duplex = false;
         p.sourcetray = "AUTO";
         p.mediatype = "PLAIN";
-        p.papersize = letter ? "LETTER" : "A4";
+        p.papersize = paper == 2 ? "A5" : paper == 1 ? "LETTER" : "A4";
         size_t offset = 0;
         h->encoder->encode_page(p, rows, row_bytes, [&](std::vector<uint8_t> &line) {
             if (offset + size_t(row_bytes) > length) return false;
@@ -48,7 +50,7 @@ int pc_job_add_page(pc_job *h, const uint8_t *raster, size_t length,
 }
 int pc_job_finish(pc_job *h) {
     if (!h) return 0;
-    bool ok = !h->failed && h->encoder->pages() > 0;
+    bool ok = !h->failed && (h->encoder->pages() > 0 || (h->count > 0 && h->count == h->total));
     h->encoder.reset();
     if (fflush(h->file) || ferror(h->file)) ok = false;
     if (fclose(h->file)) ok = false;
@@ -60,4 +62,18 @@ void pc_job_cancel(pc_job *h) {
     h->encoder.reset();
     fclose(h->file);
     delete h;
+}
+
+int pc_job_gray(pc_job *h, const uint8_t *pixels, size_t length, int w,
+                int height, int dpi, int paper, int apple, int total) {
+    if (!h || h->failed || h->encoder->pages() || !pixels || w<1 || height<1 ||
+        w>10000 || height>10000 || length!=size_t(w)*height || paper<0 || paper>2 ||
+        (dpi!=300 && dpi!=600) || total<1 || total>100 || h->count>=total ||
+        (h->count && (total!=h->total || apple!=h->apple))) return 0;
+    try {
+        h->total=total; h->apple=apple;
+        h->failed=!gray::write(h->file,pixels,w,height,dpi,paper,apple,h->count,total);
+        ++h->count;
+        return !h->failed;
+    } catch (...) { h->failed=true; return 0; }
 }

@@ -21,6 +21,16 @@ final class IPPTests: XCTestCase {
         XCTAssertTrue(String(decoding:data, as:UTF8.self).contains("application/vnd.cups-raw"))
         XCTAssertFalse(String(decoding:data, as:UTF8.self).contains("pass"))
     }
+    func testPDFJobOptions() throws {
+        var c = PrinterConfiguration(host:"192.168.0.2",port:631,path:"/ipp/print",transport:.ipps,
+            auth:.none,username:"",password:"",allowPlain:false,fingerprint:"",format:.pdf)
+        c.sides = "two-sided-long-edge"; c.colorMode = "color"; c.media = "iso_a5_148x210mm"
+        let request = try IPPCodec.request(c, operation:.validateJob,requestID:7)
+        let parsed = try IPPCodec.parse(request,expectedRequestID:7)
+        XCTAssertEqual(parsed.values("sides"),["two-sided-long-edge"])
+        XCTAssertEqual(parsed.values("media"),["iso_a5_148x210mm"])
+        XCTAssertEqual(parsed.attributes.first { $0.name == "print-color-mode" }?.group,2)
+    }
     func testResponse() throws {
         var body = Data([1,1,0,0,0,0,0,42,2,0x21,0,6]) + Data("job-id".utf8)
         body += Data([0,4,0,0,0,17,0x23,0,9]) + Data("job-state".utf8) + Data([0,4,0,0,0,9,3])

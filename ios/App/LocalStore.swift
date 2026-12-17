@@ -4,6 +4,8 @@ import SwiftUI
 
 struct SavedPrinter: Codable, Identifiable {
     var id: UUID
+    var paper: Paper?
+    var resolution: Int?
     var name, host, port, path, transport, auth, username, fingerprint, format, driver, wire: String
 }
 struct PrintRecord: Codable, Identifiable {
@@ -12,6 +14,10 @@ struct PrintRecord: Codable, Identifiable {
     var name: String
     var pages: Int
     var status: String
+    var printer: String?
+    var selection: [Int]?
+    var copies: Int?
+    var test: Bool?
 }
 enum LocalStore {
     static func read<T: Decodable>(_ key: String, fallback: T) -> T {
@@ -41,9 +47,9 @@ enum LocalStore {
 struct RasterPreview: View {
     let data: Data
     let page: Int
-    let fitContent, letter, landscape: Bool
+    let sheet: Sheet
     var body: some View {
-        if let image = Raster.thumbnail(data,page:page,letter:letter,fitContent:fitContent,landscape:landscape) {
+        if let image = Raster.thumbnail(data,page:page,sheet:sheet) {
             Image(uiImage:image).resizable().scaledToFit().padding().background(Color.gray.opacity(0.15))
         } else { Text("Preview unavailable") }
     }

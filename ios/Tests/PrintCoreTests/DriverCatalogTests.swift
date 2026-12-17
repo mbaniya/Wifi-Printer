@@ -5,7 +5,8 @@ final class DriverCatalogTests: XCTestCase {
         XCTAssertEqual(DriverCatalog.recommend(formats:["application/pdf"],model:"Unknown"),"Direct PDF")
         XCTAssertEqual(DriverCatalog.recommend(formats:["application/postscript"],model:"Unknown"),"PostScript")
         XCTAssertNil(DriverCatalog.recommend(formats:["application/octet-stream"],model:"Generic raw queue"))
-        XCTAssertNil(DriverCatalog.recommend(formats:["image/pwg-raster"],model:"Unknown"))
+        XCTAssertEqual(DriverCatalog.recommend(formats:["image/pwg-raster"],model:"Unknown"),"PWG Raster")
+        XCTAssertEqual(DriverCatalog.recommend(formats:["image/urf"],model:"Unknown"),"Apple Raster (URF)")
     }
     func testLegacyModel() {
         XCTAssertEqual(DriverCatalog.recommend(formats:[],model:"Brother DCP-1510"),"Brother raster")
