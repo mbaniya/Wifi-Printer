@@ -1,0 +1,35 @@
+name: PrintConf
+options:
+  deploymentTarget:
+    iOS: "17.0"
+targets:
+  PrintConf:
+    type: application
+    platform: iOS
+    sources: [App, Core, Driver]
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.mbaniya.PrintConf
+        SWIFT_VERSION: "5.0"
+        CLANG_CXX_LANGUAGE_STANDARD: c++17
+        SWIFT_OBJC_BRIDGING_HEADER: Driver/PrintDriver.h
+        TARGETED_DEVICE_FAMILY: "1,2"
+        MARKETING_VERSION: "0.1.0"
+        CURRENT_PROJECT_VERSION: 1
+    info:
+      path: Info.plist
+      properties:
+        CFBundleDisplayName: PrintConf
+        NSLocalNetworkUsageDescription: Send documents directly to a printer on your Wi-Fi.
+        NSAppTransportSecurity:
+          NSAllowsLocalNetworking: true
+          NSExceptionDomains:
+            192.168.1.254:
+              NSExceptionAllowsInsecureHTTPLoads: true
+        UILaunchScreen: {}
+        UISupportedInterfaceOrientations: [UIInterfaceOrientationPortrait, UIInterfaceOrientationLandscapeLeft, UIInterfaceOrientationLandscapeRight]
+schemes:
+  PrintConf:
+    build:
+      targets:
+        PrintConf: all
