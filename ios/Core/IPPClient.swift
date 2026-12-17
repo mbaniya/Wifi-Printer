@@ -22,7 +22,7 @@ private final class PrinterSessionDelegate: NSObject, URLSessionTaskDelegate, @u
     private func handle(_ challenge: URLAuthenticationChallenge,
                         _ complete: @escaping (URLSession.AuthChallengeDisposition, URLCredential?) -> Void) {
         let space = challenge.protectionSpace
-        guard space.host == config.host, space.port == config.port else {
+        guard space.host.lowercased().trimmingCharacters(in: CharacterSet(charactersIn:"[]")) == config.host.lowercased(), space.port == config.port else {
             complete(.cancelAuthenticationChallenge, nil); return
         }
         switch space.authenticationMethod {

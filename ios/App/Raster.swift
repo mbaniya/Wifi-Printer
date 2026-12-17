@@ -35,8 +35,66 @@ enum Raster {
         return CGRect(x: left, y: h - bottom - 1, width: right - left + 1, height: bottom - top + 1)
     }
 
+    static func directPDF(_ input: Data?, pages: [Int]?, copies: Int, letter: Bool, fitContent: Bool, landscape: Bool) throws -> Data {
+        let pdf = openPDF(input)
+        if let pdf { guard pdf.isUnlocked, pdf.allowsPrinting, (1...20).contains(pdf.numberOfPages) else { throw PrintError.message("PDF not printable.") } }
+        let selected = pages ?? Array(1...(pdf?.numberOfPages ?? 1))
+        guard !selected.isEmpty, selected.allSatisfy({ (1...(pdf?.numberOfPages ?? 1)).contains($0) }), (1...10).contains(copies), selected.count * copies <= 100 else { throw PrintError.message("Select 1–100 valid sheets.") }
+        let size = CGSize(width:letter ? 612 : 595,height:letter ? 792 : 842)
+        let rect = CGRect(origin:.zero,size:size)
+        let renderer = UIGraphicsPDFRenderer(bounds:rect)
+        let result = renderer.pdfData { output in
+            for n in Array(repeating:selected,count:copies).flatMap({$0}) {
+                output.beginPage()
+                let ctx = output.cgContext
+                let target = rect.insetBy(dx:14,dy:14)
+                if let page = pdf?.page(at:n) {
+                    ctx.saveGState(); ctx.translateBy(x:0,y:rect.height); ctx.scaleBy(x:1,y:-1)
+                    let t = page.getDrawingTransform(.cropBox,rect:target,rotate:landscape ? 90 : 0,preserveAspectRatio:true)
+                    ctx.concatenate(t); ctx.drawPDFPage(page); ctx.restoreGState()
+                } else if let input, let photo = UIImage(data:input) {
+                    let s = min(target.width/photo.size.width,target.height/photo.size.height)
+                    let w = photo.size.width*s, h = photo.size.height*s
+                    photo.draw(in:CGRect(x:target.midX-w/2,y:target.midY-h/2,width:w,height:h))
+                } else {
+                    ("WiFi Printer — test page" as NSString).draw(at:CGPoint(x:30,y:30),withAttributes:[.font:UIFont.systemFont(ofSize:24)])
+                }
+            }
+        }
+        guard result.count <= 48*1024*1024 else { throw PrintError.message("Job exceeds 48 MB.") }
+        return result
+    }
+
+    static func thumbnail(_ input: Data, page n: Int, letter: Bool, fitContent: Bool, landscape: Bool) -> UIImage? {
+        let width = 595, height = letter ? 770 : 842
+        guard let ctx = CGContext(data:nil,width:width,height:height,bitsPerComponent:8,bytesPerRow:width,space:CGColorSpaceCreateDeviceGray(),bitmapInfo:CGImageAlphaInfo.none.rawValue) else { return nil }
+        let rect = CGRect(x:0,y:0,width:width,height:height), target = rect.insetBy(dx:14,dy:14)
+        ctx.setFillColor(gray:1,alpha:1); ctx.fill(rect)
+        if let page = openPDF(input)?.page(at:n) {
+            let transform = page.getDrawingTransform(.cropBox,rect:target,rotate:landscape ? 90 : 0,preserveAspectRatio:true)
+            func draw(_ zoom: CGAffineTransform) {
+                ctx.saveGState(); ctx.clip(to:target); ctx.concatenate(zoom); ctx.concatenate(transform)
+                ctx.clip(to:page.getBoxRect(.cropBox).intersection(page.getBoxRect(.mediaBox))); ctx.drawPDFPage(page); ctx.restoreGState()
+            }
+            draw(.identity)
+            if fitContent, let ink = inkBounds(ctx), let zoom = PDFLayout.contentTransform(ink:ink,target:target) {
+                ctx.setFillColor(gray:1,alpha:1); ctx.fill(rect)
+                draw(CGAffineTransform(a:zoom.scale,b:0,c:0,d:zoom.scale,tx:zoom.tx,ty:zoom.ty))
+            }
+        } else if let source = CGImageSourceCreateWithData(input as CFData,nil),
+                  let img = CGImageSourceCreateThumbnailAtIndex(source,0,[kCGImageSourceCreateThumbnailFromImageAlways:true,kCGImageSourceCreateThumbnailWithTransform:true,kCGImageSourceThumbnailMaxPixelSize:1200] as CFDictionary) {
+            let scale = min(target.width/CGFloat(img.width),target.height/CGFloat(img.height))
+            let w = CGFloat(img.width)*scale, h = CGFloat(img.height)*scale
+            ctx.draw(img,in:CGRect(x:target.midX-w/2,y:target.midY-h/2,width:w,height:h))
+        }
+        return ctx.makeImage().map { UIImage(cgImage:$0) }
+    }
+
     // A nil input creates a built-in alignment sheet. Never upload a document for conversion.
-    static func render(_ input: Data?, dpi: Int, letter: Bool, economy: Bool, fitContent: Bool = false) throws -> Data {
+    static func render(_ input: Data?, dpi: Int, letter: Bool, economy: Bool, fitContent: Bool = false, pages: [Int]? = nil, copies: Int = 1, language: String = "Brother raster", landscape: Bool = false) throws -> Data {
+        if language == "Direct PDF" { return try directPDF(input, pages: pages, copies: copies, letter: letter, fitContent: fitContent, landscape: landscape) }
+        var alternate = Data()
+        let brother = language == "Brother raster"
         let pdf = openPDF(input)
         var image: CGImage?
         if let pdf {
@@ -54,17 +112,18 @@ enum Raster {
         }
         let out = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         defer { try? FileManager.default.removeItem(at: out) }
-        guard let handle = out.path.withCString({ pc_job_create($0) }) else {
-            throw PrintError.message("Cannot create temporary job.")
-        }
+        let handle = brother ? out.path.withCString({ pc_job_create($0) }) : nil
+        if brother && handle == nil { throw PrintError.message("Cannot create temporary job.") }
         var closed = false
-        defer { if !closed { pc_job_cancel(handle) } }
+        defer { if !closed, let handle { pc_job_cancel(handle) } }
         let width = Int(((letter ? 612.0 : 595.0) - 16) * Double(dpi) / 72)
         let height = Int(((letter ? 792.0 : 842.0) - 24) * Double(dpi) / 72)
         let stride = (width + 7) / 8
         let rect = CGRect(x:0, y:0, width:width, height:height)
         let target = rect.insetBy(dx:CGFloat(dpi)/8, dy:CGFloat(dpi)/8)
-        for pageIndex in 1...(pdf?.numberOfPages ?? 1) {
+        let all = pages ?? Array(1...(pdf?.numberOfPages ?? 1))
+        guard !all.isEmpty, all.allSatisfy({ (1...(pdf?.numberOfPages ?? 1)).contains($0) }), (1...10).contains(copies), all.count * copies <= 100 else { throw PrintError.message("Select 1–100 valid sheets.") }
+        for pageIndex in Array(repeating: all, count: copies).flatMap({$0}) {
             try Task.checkCancellation()
             try autoreleasepool {
                 guard let ctx = CGContext(data:nil, width:width, height:height, bitsPerComponent:8,
@@ -76,7 +135,7 @@ enum Raster {
                 ctx.fill(rect)
                 if let pdf {
                     guard let page = pdf.page(at:pageIndex) else { throw PrintError.message("Missing PDF page.") }
-                    let pageTransform = page.getDrawingTransform(.cropBox, rect: target, rotate: 0, preserveAspectRatio: true)
+                    let pageTransform = page.getDrawingTransform(.cropBox, rect: target, rotate: landscape ? 90 : 0, preserveAspectRatio: true)
                     func drawPage(_ zoom: CGAffineTransform) {
                         ctx.saveGState()
                         ctx.clip(to: target)
@@ -112,7 +171,7 @@ enum Raster {
                     ctx.scaleBy(x:1,y:-1)
                     UIGraphicsPushContext(ctx)
                     defer { UIGraphicsPopContext() }
-                    for (y, size, label) in [(36,26,"PrintConf  /  Test page"), (80,15,"Brother DCP-1510   •   \(dpi) dpi"),
+                    for (y, size, label) in [(36,26,"WiFi Printer  /  Test page"), (80,15,"Monochrome test   •   \(dpi) dpi"),
                                               (214,13,"Check the border and the ten grey patches for gaps or streaks.")] {
                         (label as NSString).draw(at:CGPoint(x:34,y:CGFloat(y)),withAttributes:[
                             .font:UIFont.systemFont(ofSize:CGFloat(size)), .foregroundColor:UIColor.black])
@@ -127,16 +186,22 @@ enum Raster {
                         bits[y*stride+x/8] |= UInt8(128 >> (x & 7))
                     }
                 }
-                let ok = bits.withUnsafeBufferPointer {
-                    pc_job_add_page(handle,$0.baseAddress,$0.count,Int32(height),Int32(stride),Int32(dpi),
-                                    letter ? 1 : 0,economy ? 1 : 0)
-                }
-                guard ok == 1 else { throw PrintError.message("Brother encoding failed.") }
-                if let size = try out.resourceValues(forKeys:[.fileSizeKey]).fileSize, size > 48*1024*1024 {
-                    throw PrintError.message("Job exceeds 48 MB. Try 300 dpi or split the PDF.")
+                if let handle {
+                    let ok = bits.withUnsafeBufferPointer {
+                        pc_job_add_page(handle,$0.baseAddress,$0.count,Int32(height),Int32(stride),Int32(dpi),
+                                        letter ? 1 : 0,economy ? 1 : 0)
+                    }
+                    guard ok == 1 else { throw PrintError.message("Brother encoding failed.") }
+                    if let size = try out.resourceValues(forKeys:[.fileSizeKey]).fileSize, size > 48*1024*1024 {
+                        throw PrintError.message("Job exceeds 48 MB. Try 300 dpi or split the PDF.")
+                    }
+                } else {
+                    alternate += try StandardRaster.encode(bits:bits,width:width,height:height,stride:stride,dpi:dpi,letter:letter,language:language)
+                    guard alternate.count <= 48*1024*1024 else { throw PrintError.message("Job exceeds 48 MB.") }
                 }
             }
         }
+        guard let handle else { return alternate }
         closed = true
         guard pc_job_finish(handle) == 1 else { throw PrintError.message("Failed to finish print stream.") }
         return try Data(contentsOf:out)

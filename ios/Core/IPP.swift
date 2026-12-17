@@ -21,6 +21,9 @@ public enum Authentication: String, CaseIterable, Identifiable, Sendable {
 public enum PrintFormat: String, CaseIterable, Identifiable, Sendable {
     case raw = "application/vnd.cups-raw"
     case octet = "application/octet-stream"
+    case pdf = "application/pdf"
+    case pcl = "application/vnd.hp-PCL"
+    case postscript = "application/postscript"
     public var id: String { rawValue }
 }
 public struct PrinterConfiguration: Sendable {
@@ -42,16 +45,21 @@ public struct PrinterConfiguration: Sendable {
         self.auth = auth; self.username = username; self.password = password
         self.allowPlain = allowPlain; self.fingerprint = fingerprint; self.format = format
     }
-    public func validated() throws -> Self {
+    public func validateAddress() throws {
         let pieces = host.split(separator: ".", omittingEmptySubsequences: false)
         let octets = pieces.compactMap { UInt8($0) }
-        guard pieces.count == 4, octets.count == 4,
-              pieces.map({ String($0) }) == octets.map({ String($0) }),
-              octets[0] == 10 || (octets[0] == 192 && octets[1] == 168)
-                || (octets[0] == 172 && (16...31).contains(octets[1])) else {
-            throw PrintError.message("Enter a private IPv4 address, for example 192.168.1.254.")
-        }
-        guard (1...65535).contains(port), !path.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty,
+        let ipv4 = pieces.count == 4 && octets.count == 4 &&
+              pieces.map({ String($0) }) == octets.map({ String($0) }) &&
+              (octets[0] == 10 || (octets[0] == 192 && octets[1] == 168) ||
+              (octets[0] == 172 && (16...31).contains(octets[1])) || (octets[0] == 169 && octets[1] == 254))
+        let h = host.lowercased()
+        let mdns = h.hasSuffix(".local") && h.utf8.allSatisfy { (97...122).contains($0) || (48...57).contains($0) || $0 == 45 || $0 == 46 }
+        let ipv6 = (h.hasPrefix("fc") || h.hasPrefix("fd") || h.hasPrefix("fe80:")) && h.contains(":") && h.utf8.allSatisfy { (97...102).contains($0) || (48...57).contains($0) || $0 == 58 }
+        guard ipv4 || mdns || ipv6, (1...65535).contains(port) else { throw PrintError.message("Enter a private IPv4, local IPv6 or .local printer address.") }
+    }
+    public func validated() throws -> Self {
+        try validateAddress()
+        guard !path.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty,
               !path.contains("?"), !path.contains("#"), !path.contains(".."),
               path.utf8.count <= 500 else { throw PrintError.message("Invalid port or printer queue path.") }
         if transport == .ipp && !allowPlain {
@@ -73,7 +81,7 @@ public struct PrinterConfiguration: Sendable {
         _ = try validated()
         var c = URLComponents()
         c.scheme = asIPP ? (transport == .ipps ? "ipps" : "ipp") : (transport == .ipps ? "https" : "http")
-        c.host = host
+        c.host = host.contains(":") ? "[\(host)]" : host
         c.port = port
         c.path = "/" + path.drop(while: { $0 == "/" })
         guard let url = c.url else { throw PrintError.message("Invalid printer address.") }
@@ -138,6 +146,7 @@ public enum IPPOperation: UInt16, Sendable {
     case validateJob = 0x0004
     case getJobAttributes = 0x0009
     case getPrinterAttributes = 0x000B
+    case getPrinters = 0x4002
 }
 public enum IPPCodec {
     private static func u16(_ n: UInt16) -> Data {
@@ -164,7 +173,7 @@ public enum IPPCodec {
         }
         try string(0x47, "attributes-charset", "utf-8")
         try string(0x48, "attributes-natural-language", "en")
-        try string(0x45, "printer-uri", uri)
+        if operation != .getPrinters { try string(0x45, "printer-uri", uri) }
         if operation == .getJobAttributes {
             guard let id = jobID, id > 0, id <= Int(Int32.max) else { throw PrintError.message("Invalid job ID.") }
             data += try attr(0x21, "job-id", u32(UInt32(id)))
@@ -174,7 +183,7 @@ public enum IPPCodec {
         case .printJob, .validateJob:
             try string(0x42, "job-name", String(jobName.prefix(120)))
             try string(0x49, "document-format", config.format.rawValue)
-        case .getPrinterAttributes, .getJobAttributes:
+        case .getPrinterAttributes, .getJobAttributes, .getPrinters:
             try string(0x44, "requested-attributes", "all")
         }
         data.append(3)
