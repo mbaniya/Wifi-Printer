@@ -22,8 +22,8 @@ final class IPPTests: XCTestCase {
         XCTAssertFalse(String(decoding:data, as:UTF8.self).contains("pass"))
     }
     func testResponse() throws {
-        let body = Data([1,1,0,0,0,0,0,42,2,0x21,0,6]) + Data("job-id".utf8) +
-            Data([0,4,0,0,0,17,0x23,0,9]) + Data("job-state".utf8) + Data([0,4,0,0,0,9,3])
+        var body = Data([1,1,0,0,0,0,0,42,2,0x21,0,6]) + Data("job-id".utf8)
+        body += Data([0,4,0,0,0,17,0x23,0,9]) + Data("job-state".utf8) + Data([0,4,0,0,0,9,3])
         let response = try IPPCodec.parse(body, expectedRequestID:42)
         XCTAssertTrue(response.accepted)
         XCTAssertEqual(response.jobID,17)

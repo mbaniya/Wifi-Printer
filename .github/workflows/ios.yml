@@ -7,15 +7,20 @@ on:
 permissions:
   contents: read
 jobs:
+  portable:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: bash tests/test-driver.sh
+      - run: swift test --package-path ios
   ios:
-    runs-on: macos-15
+    runs-on: macos-26
     timeout-minutes: 20
     steps:
       - uses: actions/checkout@v4
       - run: bash tests/test-driver.sh
       - run: swift test --package-path ios
       - name: Build for iPhone
-        if: hashFiles('ios/project.yml') != ''
         run: |
           brew install xcodegen
           cd ios
@@ -26,7 +31,6 @@ jobs:
           test -x Payload/PrintConf.app/PrintConf
           zip -qr PrintConf-unsigned.ipa Payload
       - uses: actions/upload-artifact@v4
-        if: hashFiles('ios/project.yml') != ''
         with:
           name: PrintConf-unsigned
           path: ios/PrintConf-unsigned.ipa
