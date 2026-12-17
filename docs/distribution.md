@@ -1,7 +1,7 @@
 # Distribution checklist
 
-1. Repository settings → Pages → Deploy from a branch → main → /docs → Save. This publishes the static site. Alternatively configure Actions Pages deployment.
+1. Repository settings → Pages → Source: GitHub Actions. Run the Deploy WiFi Printer website and AltStore source workflow. It generates an icon and a release-based feed (empty until an actual release exists). Re-run after releasing a new version.
 2. The owner may rename the repository to WiFi-Printer. Update hardcoded links in docs/index.html, README.md and release feed URLs after renaming. GitHub repository redirects generally work but Pages URLs may change.
-3. iOS development IPA builds are unsigned. AltStore Classic users still need personal signing and renewal. Publish a stable version and its matching icon, size and actual download URL before populating the AltStore source. The empty source does not advertise an unbuilt release.
+3. iOS development IPA builds are unsigned. AltStore Classic users still need personal signing and renewal. The release workflow attaches version metadata read from the actual IPA. The Pages workflow generates the feed from those published assets. The empty source does not advertise an unbuilt release. Verify AltStore acceptance on a device.
 4. Android: use a long-lived release keystore and keep a secure offline backup. Configure the signing workflow only after creating these credentials: ANDROID_KEYSTORE_BASE64, ANDROID_STORE_PASSWORD, ANDROID_KEY_ALIAS, ANDROID_KEY_PASSWORD. Never commit them. The standard CI builds are test/unsigned outputs.
 5. Confirm test results and physical compatibility before tagging a public release. Apple App Store and Google Play publishing are not enabled by this repository. Review licence terms, store requirements and Android developer verification. Prepare reproducible source-build documentation for F-Droid.

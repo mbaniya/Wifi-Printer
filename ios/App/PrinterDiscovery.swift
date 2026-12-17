@@ -7,6 +7,8 @@ struct DiscoveredPrinter: Identifiable {
     var port: Int
     var secure: Bool
     var wire: String
+    var suggestedDriver: String?
+    var advertisedFormats: String
 }
 final class PrinterDiscovery: NSObject, ObservableObject, NetServiceBrowserDelegate, NetServiceDelegate {
     @Published var results: [DiscoveredPrinter] = []
@@ -28,7 +30,10 @@ final class PrinterDiscovery: NSObject, ObservableObject, NetServiceBrowserDeleg
         let txt = sender.txtRecordData().map { NetService.dictionary(fromTXTRecord:$0) } ?? [:]
         let rp = txt["rp"].flatMap { String(data:$0,encoding:.utf8) } ?? "ipp/print"
         let raw = sender.type.contains("pdl-datastream"), lpr = sender.type.contains("_printer.")
-        let r = DiscoveredPrinter(name:sender.name,host:host,path:"/"+rp.drop(while:{$0 == "/"}),port:sender.port,secure:sender.type.contains("_ipps"),wire:raw ? "RAW 9100" : lpr ? "LPR / LPD" : "IPP / IPPS")
+        let formats = txt["pdl"].flatMap { String(data:$0,encoding:.utf8) } ?? ""
+        let model = txt["ty"].flatMap { String(data:$0,encoding:.utf8) } ?? sender.name
+        let suggested = DriverCatalog.recommend(formats:formats.split(separator:",").map(String.init), model:model)
+        let r = DiscoveredPrinter(name:sender.name,host:host,path:"/"+rp.drop(while:{$0 == "/"}),port:sender.port,secure:sender.type.contains("_ipps"),wire:raw ? "RAW 9100" : lpr ? "LPR / LPD" : "IPP / IPPS",suggestedDriver:suggested,advertisedFormats:formats)
         if !results.contains(where:{$0.id == r.id}) { results.append(r) }
     }
 }

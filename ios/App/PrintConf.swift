@@ -41,7 +41,8 @@ struct PrintDesk: View {
     @State private var previewPage = 1
     @State private var preview = false
     @State private var photo: PhotosPickerItem?
-    @State private var driver = "Brother raster"
+    @State private var driver = "Choose driver"
+    @State private var suggestedDriver: String?
     @State private var wire = "IPP / IPPS"
     @State private var profileName = ""
     @State private var profiles: [SavedPrinter] = LocalStore.read("profiles", fallback: [])
@@ -185,7 +186,7 @@ struct PrintDesk: View {
                         profiles.remove(atOffsets: offsets); LocalStore.write(profiles, "profiles")
                     }
                     Button("New printer") {
-                        profileName = ""; host = ""; path = "/ipp/print"; port = "631"; password = ""; username = ""; pin = ""; allowPlain = false; remembered = false
+                        profileName = ""; host = ""; path = "/ipp/print"; port = "631"; password = ""; username = ""; pin = ""; allowPlain = false; remembered = false; driver = "Choose driver"; suggestedDriver = nil
                     }
                     Button("Discover network printers") { discovery.start(); showDiscovery = true }
                     Button("Find shared CUPS queues") { findQueues() }.disabled(host.isEmpty || busy || wire != "IPP / IPPS")
@@ -199,6 +200,9 @@ struct PrintDesk: View {
                 }.disabled(busy)
                 Section("Diagnostics") {
                     Button("Check connection") { send(.getPrinterAttributes) }
+                    if let suggestedDriver {
+                        Button("Use suggested driver: \(suggestedDriver)") { driver = suggestedDriver }
+                    }
                     Button("Validate print settings") { send(.validateJob) }.disabled(wire != "IPP / IPPS")
                     Button("Print test page") { document = nil; filename = ""; pdfPages = nil; selectedPages = [1]; tab = 0; confirm = true }
                     Text(status)
@@ -219,8 +223,8 @@ struct PrintDesk: View {
                                 transport = result.secure ? .ipps : .ipp
                                 wire = result.wire
                                 auth = .none; password = ""; username = ""; pin = ""; allowPlain = false; remembered = false
-                                driver = "Direct PDF"; showDiscovery = false
-                            } label: { VStack(alignment: .leading) { Text(result.name); Text("\(result.host):\(result.port) \(result.path)").font(.caption) } }
+                                driver = result.suggestedDriver ?? "Choose driver"; showDiscovery = false
+                            } label: { VStack(alignment: .leading) { Text(result.name); Text("\(result.host):\(result.port) \(result.path)").font(.caption); Text(result.suggestedDriver.map { "Suggested: "+$0 } ?? "Select a compatible driver manually").font(.caption) } }
                         }
                     }.navigationTitle("Nearby printers").toolbar { ToolbarItem(placement:.confirmationAction) { Button("Done") { showDiscovery = false } } }
                 }
@@ -279,7 +283,7 @@ struct PrintDesk: View {
                 }
             }
             Picker("Driver / print language", selection: $driver) {
-                ForEach(["Brother raster", "Direct PDF", "PCL 5 monochrome", "PostScript"], id: \.self) { Text($0) }
+                ForEach(["Choose driver", "Brother raster", "Direct PDF", "PCL 5 monochrome", "PostScript"], id: \.self) { Text($0) }
             }
             if driver == "Brother raster" && wire == "IPP / IPPS" {
                 Picker("Job format",selection:$format) {
@@ -348,6 +352,9 @@ struct PrintDesk: View {
 
     private func send(_ operation: IPPOperation) {
         guard !busy else { return }
+        if operation == .printJob || operation == .validateJob {
+            guard driver != "Choose driver" else { showError(PrintError.message("Select a compatible driver or use system AirPrint.")); return }
+        }
         guard credentialEndpoint.isEmpty || credentialEndpoint == endpoint else { showError(PrintError.message("Clear or re-enter credentials for this endpoint.")); return }
         let selectedFormat: PrintFormat = driver == "Direct PDF" ? .pdf : driver == "PostScript" ? .postscript : driver == "PCL 5 monochrome" ? .pcl : format
         let config = self.config(format:selectedFormat)
@@ -388,7 +395,9 @@ struct PrintDesk: View {
                 detail = response.explanation
                 guard response.accepted else { failed = true; status = "Request rejected"; if operation == .printJob { record(status,name:title,pages:total) }; return }
                 switch operation {
-                case .getPrinterAttributes, .getPrinters: status = "Queue responded"
+                case .getPrinterAttributes, .getPrinters:
+                    status = "Queue responded"
+                    suggestedDriver = DriverCatalog.recommend(formats:response.values("document-format-supported"),model:response.values("printer-make-and-model").first ?? "")
                 case .validateJob: status = "Settings accepted"
                 case .printJob:
                     job = response.jobID

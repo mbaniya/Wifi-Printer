@@ -11,7 +11,7 @@ The goal is broad compatibility, not a claim that every printer works. A printer
 | System AirPrint / Android print service | Platform print sheet | Platform print service |
 | Brother brlaser | Existing verified hardware path; new version unverified | Shared encoder, unverified |
 | Direct PDF | Implemented, printer must accept PDF | Implemented, printer must accept PDF |
-| PCL 5 monochrome / PostScript | Experimental encoders | Planned |
+| PCL 5 monochrome / PostScript | Experimental encoders | Experimental encoders |
 | PWG Raster, URF, PCL XL, ESC/P-R, SPL/QPDL, Canon CAPT/UFR II | Planned or subject to licensing | Planned or subject to licensing |
 | SMB, WSD, Bluetooth, USB OTG | Planned / OS limitations | Planned / OS limitations |
 

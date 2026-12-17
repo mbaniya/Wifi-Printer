@@ -80,4 +80,12 @@ jobs:
         run: |
           set -eu
           [[ "$TAG" =~ ^v[0-9]+\.[0-9]+\.[0-9]+([.-][a-zA-Z0-9.-]+)?$ ]]
+          python3 - <<'PY'
+          import datetime,json,pathlib,plistlib,zipfile
+          p=pathlib.Path('release/WiFi-Printer-unsigned.ipa')
+          with zipfile.ZipFile(p) as z:
+              info=plistlib.loads(z.read('Payload/PrintConf.app/Info.plist'))
+          metadata={'version':info['CFBundleShortVersionString'],'buildVersion':info['CFBundleVersion'],'date':datetime.date.today().isoformat(),'size':p.stat().st_size,'localizedDescription':'Development preview. Personal signing required.','minOSVersion':'17.0'}
+          pathlib.Path('release/altstore-version.json').write_text(json.dumps(metadata))
+          PY
           gh release create "$TAG" release/* --target "$GITHUB_SHA" --prerelease --title "WiFi Printer $TAG" --notes "Development preview. iOS IPA is unsigned; Android APK is release-signed. Physical compatibility not guaranteed."
