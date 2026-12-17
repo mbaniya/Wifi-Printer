@@ -4,7 +4,7 @@
   <p><strong>Print PDFs, photos and camera scans from iPhone, iPad and Android.</strong></p>
   <p>
     <a href="https://mbaniya.github.io/Wifi-Printer/">Website</a> ·
-    <a href="#android-apk">Android APK</a> ·
+    <a href="https://github.com/mbaniya/Wifi-Printer/raw/refs/heads/main/WiFi-Printer.apk"><strong>Download Android APK · v0.2 build 5</strong></a> ·
     <a href="#iphone-and-ipad">iPhone and iPad</a> ·
     <a href="docs/compatibility.md">Compatibility</a> ·
     <a href="PRIVACY.md">Privacy</a>
@@ -19,17 +19,24 @@ The app renders documents on your phone and sends them to the selected printer. 
 
 ## Android APK
 
-**[Open Android build 5 on GitHub](https://github.com/mbaniya/Wifi-Printer/actions/runs/50032343758)** · [Browse all Android builds](https://github.com/mbaniya/Wifi-Printer/actions/workflows/android.yml)
+**[Download WiFi-Printer.apk](https://github.com/mbaniya/Wifi-Printer/raw/refs/heads/main/WiFi-Printer.apk)** · Android 8 or later · 3.75 MB · Development build 5
 
-Android 8 or later is required. GitHub requires sign-in to download Actions artifacts.
+Open this page in your phone’s browser and tap the download link. Open **WiFi-Printer.apk** from Downloads and follow Android’s installation prompts. No GitHub account or ZIP extraction is needed. You can also select **WiFi-Printer.apk** in the repository file list above and choose **Download raw file**.
 
-1. Open the build page in a browser and scroll down to **Artifacts**.
-2. Select **WiFi-Printer-Android-development**. GitHub downloads a ZIP.
-3. Extract the ZIP in Files, tap **app-debug.apk** and follow Android's installation prompts.
+This APK is signed with a development key. If an existing installation uses another signing key, Android may reject the update. Removing the old app erases saved printers and history.
 
-The separate **WiFi-Printer-Android-unsigned-release** archive is for developers. Its unsigned files cannot be installed directly. Development signing keys can change between builds, which may prevent an in-place update. Save your printer settings before removing an older installation.
+<details>
+<summary>Verify the test build</summary>
 
-If a download has expired, go to **Actions → Build WiFi Printer Android** and select the most recent successful run. [GitHub's artifact download guide](https://docs.github.com/en/actions/how-tos/manage-workflow-runs/download-workflow-artifacts) explains where to find the files.
+The APK is the original <code>app-debug.apk</code> from [Android build 5](https://github.com/mbaniya/Wifi-Printer/actions/runs/50032343758), renamed for download. [View the source used to build it](https://github.com/mbaniya/Wifi-Printer/tree/3b8d3d3d8545a3539e585444064dea0778f5fab8).
+
+SHA-256
+
+```text
+a1ce7fc105d3ffb665dc97d0a1821505c54d253a835768ed40f790178983b8cb
+```
+
+</details>
 
 ## iPhone and iPad
 
