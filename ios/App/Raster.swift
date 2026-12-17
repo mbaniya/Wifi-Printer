@@ -51,7 +51,19 @@ enum Raster {
                 if let page = pdf?.page(at:n) {
                     ctx.saveGState(); ctx.translateBy(x:0,y:rect.height); ctx.scaleBy(x:1,y:-1)
                     let t = page.getDrawingTransform(.cropBox,rect:target,rotate:landscape ? 90 : 0,preserveAspectRatio:true)
-                    ctx.concatenate(t); ctx.drawPDFPage(page); ctx.restoreGState()
+                    ctx.clip(to:target)
+                    if fitContent,
+                       let sample = CGContext(data:nil,width:595,height:842,bitsPerComponent:8,bytesPerRow:595,space:CGColorSpaceCreateDeviceGray(),bitmapInfo:CGImageAlphaInfo.none.rawValue) {
+                        let sampleRect = CGRect(x:0,y:0,width:595,height:842)
+                        let sampleTarget = sampleRect.insetBy(dx:14,dy:14)
+                        sample.setFillColor(gray:1,alpha:1); sample.fill(sampleRect); sample.clip(to:sampleTarget)
+                        sample.concatenate(page.getDrawingTransform(.cropBox,rect:sampleTarget,rotate:landscape ? 90 : 0,preserveAspectRatio:true))
+                        sample.clip(to:page.getBoxRect(.cropBox).intersection(page.getBoxRect(.mediaBox))); sample.drawPDFPage(page)
+                        if let ink = inkBounds(sample), let zoom = PDFLayout.contentTransform(ink:ink,target:sampleTarget) {
+                            ctx.concatenate(CGAffineTransform(a:zoom.scale,b:0,c:0,d:zoom.scale,tx:zoom.tx*rect.width/595,ty:zoom.ty*rect.height/842))
+                        }
+                    }
+                    ctx.concatenate(t); ctx.clip(to:page.getBoxRect(.cropBox).intersection(page.getBoxRect(.mediaBox))); ctx.drawPDFPage(page); ctx.restoreGState()
                 } else if let input, let photo = UIImage(data:input) {
                     let s = min(target.width/photo.size.width,target.height/photo.size.height)
                     let w = photo.size.width*s, h = photo.size.height*s

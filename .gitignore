@@ -10,3 +10,11 @@ xcuserdata/
 .env
 .DS_Store
 *.xcodeproj/
+
+*.jks
+*.keystore
+.gradle/
+local.properties
+*.apk
+*.aab
+/ios/App/Assets.xcassets/

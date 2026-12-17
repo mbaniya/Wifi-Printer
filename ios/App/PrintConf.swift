@@ -74,6 +74,12 @@ struct PrintDesk: View {
                         Button("Refresh job status") { send(.getJobAttributes) }.disabled(busy)
                     }
                 }
+                Section("Recent jobs") {
+                    ForEach(history.prefix(3)) { r in
+                        VStack(alignment:.leading) { Text(r.name); Text("\(r.pages) sheets • \(r.status)").font(.caption) }
+                    }
+                    Button("View all jobs") { tab = 2 }
+                }
                 Section("Quick actions") {
                     Button("Printer setup") { tab = 1 }
                     PhotosPicker(selection: $photo, matching: .images) { Label("Choose photo", systemImage: "photo") }
@@ -229,10 +235,14 @@ struct PrintDesk: View {
             }.navigationTitle("Jobs")
         }.tabItem { Label("Jobs", systemImage: "clock") }.tag(2)
         }.tint(.teal)
+        .onAppear {
+            if let p = profiles.first { load(p) }
+        }
+        .onChange(of: tab) { _, _ in reveal = false }
     }
 
     private var confirmationTitle: String {
-        guard document != nil else { return "Print one test sheet?" }
+        guard document != nil else { return copies == 1 ? "Print one test sheet?" : "Print \(copies) test sheets?" }
         let count = selectedPages.count * copies
         return count == 1 ? "Print 1 page?" : "Print \(count) sheets?"
     }
@@ -241,10 +251,8 @@ struct PrintDesk: View {
         Group {
             Picker("Connection", selection: $wire) {
                 ForEach(["IPP / IPPS", "RAW 9100", "LPR / LPD"], id: \.self) { Text($0) }
-            }.onChange(of: wire) { _, value in
-                port = value == "RAW 9100" ? "9100" : value == "LPR / LPD" ? "515" : "631"
-                allowPlain = false
             }
+            Text("Typical ports: IPP 631, RAW 9100, LPD 515.").font(.caption)
             if wire == "IPP / IPPS" {
                 Picker("Protocol",selection:$transport) {
                     ForEach(PrinterProtocol.allCases) { Text($0.rawValue).tag($0) }
@@ -342,7 +350,7 @@ struct PrintDesk: View {
         guard !busy else { return }
         guard credentialEndpoint.isEmpty || credentialEndpoint == endpoint else { showError(PrintError.message("Clear or re-enter credentials for this endpoint.")); return }
         let selectedFormat: PrintFormat = driver == "Direct PDF" ? .pdf : driver == "PostScript" ? .postscript : driver == "PCL 5 monochrome" ? .pcl : format
-        let config = config(format:selectedFormat)
+        let config = self.config(format:selectedFormat)
         let input = document, resolution = dpi, useLetter = letter, save = economy
         let enlarge = fitContent, pages = selectedPages.sorted(), count = copies, mode = driver, connectionMode = wire, rotate = landscape
         let title = document == nil ? "Test page" : filename

@@ -1,8 +1,8 @@
-name: Build PrintConf
+name: Build WiFi Printer iOS
 on:
   push:
     branches: [main]
-    paths: ['ios/**', 'tests/**', '.github/workflows/ios.yml']
+    paths: ['ios/**', 'tests/**', 'scripts/**', '.github/workflows/ios.yml']
   workflow_dispatch:
 permissions:
   contents: read
@@ -22,6 +22,7 @@ jobs:
       - run: swift test --package-path ios
       - name: Build for iPhone
         run: |
+          python3 scripts/generate-icon.py
           brew install xcodegen
           cd ios
           xcodegen generate

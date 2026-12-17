@@ -1,0 +1,8 @@
+{
+  "name": "WiFi Printer",
+  "identifier": "org.wifiprinter.source",
+  "subtitle": "Open-source local printing",
+  "description": "Development source. No verified release is published yet.",
+  "apps": [],
+  "news": []
+}
