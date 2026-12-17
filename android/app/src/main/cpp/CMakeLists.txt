@@ -1,0 +1,6 @@
+cmake_minimum_required(VERSION 3.22.1)
+project(wifiprinter)
+set(DRIVER ${CMAKE_CURRENT_SOURCE_DIR}/../../../../../ios/Driver)
+add_library(wifiprinter SHARED bridge.cpp ${DRIVER}/PrintDriver.cpp ${DRIVER}/brlaser/job.cc ${DRIVER}/brlaser/line.cc)
+target_include_directories(wifiprinter PRIVATE ${DRIVER})
+target_compile_features(wifiprinter PRIVATE cxx_std_17)

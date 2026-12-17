@@ -1,0 +1,29 @@
+plugins { id 'com.android.application' }
+android {
+    namespace 'org.wifiprinter.mobile'
+    compileSdk 35
+    defaultConfig {
+        applicationId 'org.wifiprinter.mobile'
+        minSdk 26
+        targetSdk 35
+        versionCode 2
+        versionName '0.2.0-dev'
+        externalNativeBuild { cmake { cppFlags '-std=c++17' } }
+    }
+    externalNativeBuild { cmake { path 'src/main/cpp/CMakeLists.txt' } }
+    signingConfigs {
+        if (System.getenv('ANDROID_KEYSTORE')) {
+            release {
+                storeFile file(System.getenv('ANDROID_KEYSTORE'))
+                storePassword System.getenv('ANDROID_STORE_PASSWORD')
+                keyAlias System.getenv('ANDROID_KEY_ALIAS')
+                keyPassword System.getenv('ANDROID_KEY_PASSWORD')
+            }
+        }
+    }
+    buildTypes {
+        release {
+            if (System.getenv('ANDROID_KEYSTORE')) signingConfig signingConfigs.release
+        }
+    }
+}
