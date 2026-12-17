@@ -16,7 +16,7 @@ final class Transport {
         byte[] n=name.getBytes(StandardCharsets.UTF_8),v=value.getBytes(StandardCharsets.UTF_8);
         d.writeByte(tag);d.writeShort(n.length);d.write(n);d.writeShort(v.length);d.write(v);
     }
-    static byte[] ipp(String host,int port,String path,boolean tls,String user,String pass,String format,byte[] job,int op,boolean consent)throws Exception{
+    static byte[] ipp(String host,int port,String path,boolean tls,String user,String pass,String format,byte[] job,int op,boolean consent,JobOptions options)throws Exception{
         local(host);if(!tls&&!consent)throw new IOException("Enable unencrypted printing only on trusted Wi-Fi.");
         if(!path.startsWith("/"))path="/"+path;
         URI url=new URI(tls?"https":"http",null,host,port,path,null,null);
@@ -27,15 +27,21 @@ final class Transport {
         attr(d,0x47,"attributes-charset","utf-8");attr(d,0x48,"attributes-natural-language","en");
         if(op!=0x4002)attr(d,0x45,"printer-uri",printer.toString());
         attr(d,0x42,"requesting-user-name",user.isEmpty()?"mobile":user);
-        if(op==2){attr(d,0x42,"job-name","WiFi Printer");attr(d,0x49,"document-format",format);}
+        if(op==2||op==4){attr(d,0x42,"job-name","WiFi Printer");attr(d,0x49,"document-format",format);}
         else attr(d,0x44,"requested-attributes","all");
-        d.writeByte(3);if(job!=null)d.write(job);
+        if((op==2||op==4)&&format.equals("application/pdf")){
+            d.writeByte(2);
+            attr(d,0x44,"media",options.media());
+            if(options.sides!=0)attr(d,0x44,"sides",options.edges());
+            if(options.color!=0)attr(d,0x44,"print-color-mode",options.colour());
+        }
+        d.writeByte(3);
         HttpURLConnection c=(HttpURLConnection)url.toURL().openConnection(Proxy.NO_PROXY);
         c.setInstanceFollowRedirects(false);c.setConnectTimeout(10000);c.setReadTimeout(60000);
         c.setRequestMethod("POST");c.setDoOutput(true);c.setRequestProperty("Content-Type","application/ipp");
         if(!user.isEmpty())c.setRequestProperty("Authorization","Basic "+Base64.encodeToString((user+":"+pass).getBytes(StandardCharsets.UTF_8),Base64.NO_WRAP));
         try{
-            c.setFixedLengthStreamingMode(buf.size());try(OutputStream o=c.getOutputStream()){buf.writeTo(o);}
+            c.setFixedLengthStreamingMode(buf.size()+(job==null?0:job.length));try(OutputStream o=c.getOutputStream()){buf.writeTo(o);if(job!=null)o.write(job);}
             if(c.getResponseCode()!=200)throw new IOException("HTTP "+c.getResponseCode());
             if(c.getContentType()==null||!c.getContentType().startsWith("application/ipp"))throw new IOException("Not an IPP response.");
             byte[] r;try(InputStream in=c.getInputStream()){r=read(in,2*1024*1024);}
@@ -44,13 +50,17 @@ final class Transport {
             return r;
         }finally{c.disconnect();}
     }
-    static java.util.List<String> queues(byte[] r)throws Exception{
+    static java.util.List<String> values(byte[] r,String key)throws Exception{
         java.util.List<String> result=new java.util.ArrayList<>();
         DataInputStream d=new DataInputStream(new ByteArrayInputStream(r,8,r.length-8));String name="";
         while(d.available()>0){int tag=d.readUnsignedByte();if(tag==3)break;if(tag<16){name="";continue;}
             int n=d.readUnsignedShort();byte[] nb=new byte[n];d.readFully(nb);if(n>0)name=new String(nb,StandardCharsets.UTF_8);
             int v=d.readUnsignedShort();byte[] vb=new byte[v];d.readFully(vb);
-            if(name.equals("printer-uri-supported")){String p=new URI(new String(vb,StandardCharsets.UTF_8)).getPath();if(p!=null&&!p.isEmpty()&&!result.contains(p))result.add(p);}
+            if(name.equals(key)){
+                String p=new String(vb,StandardCharsets.UTF_8);
+                if(key.equals("printer-uri-supported")) p=new URI(p).getPath();
+                if(p!=null&&!p.isEmpty()&&!result.contains(p))result.add(p);
+            }
         }return result;
     }
     static void socket(String host,int port,String queue,boolean lpr,byte[] job,boolean consent)throws Exception{

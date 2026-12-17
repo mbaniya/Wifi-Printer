@@ -19,6 +19,10 @@ jobs:
       - uses: gradle/actions/setup-gradle@v4
         with:
           gradle-version: '8.10.2'
+      - name: Test page ranges and driver selection
+        run: |
+          javac -d "$RUNNER_TEMP" android/app/src/main/java/org/wifiprinter/mobile/JobOptions.java tests/OptionsTest.java
+          java -ea -cp "$RUNNER_TEMP" org.wifiprinter.mobile.OptionsTest
       - run: gradle -p android :app:assembleDebug :app:assembleRelease :app:bundleRelease
       - uses: actions/upload-artifact@v4
         with:
