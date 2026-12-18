@@ -18,7 +18,7 @@ public class MainActivity extends Activity {
     CheckBox rotate,economy;
     EditText nickname;
     TextView recent;
-    LinearLayout root, home, settings, jobs; TextView status,filename,history; ImageView preview;
+    LinearLayout root, home, settings, jobs, preferences; TextView status,filename,history; ImageView preview;
     EditText host,port,path,user,password,copies,range; Spinner protocol,driver; CheckBox consent,remember,show,fit;
     byte[] input; String name="Test page"; boolean pdf; int pages=1, previewIndex=0; File source;
     final ExecutorService executor=Executors.newSingleThreadExecutor();
@@ -29,9 +29,9 @@ public class MainActivity extends Activity {
         root=new LinearLayout(this);root.setOrientation(1);root.setPadding(20,20,20,20);
         TextView title=new TextView(this);title.setText("WiFi Printer");title.setTextSize(26);root.addView(title);
         LinearLayout tabs=new LinearLayout(this);root.addView(tabs);
-        home=column();settings=column();jobs=column();
-        for(String t:new String[]{"Home","Printers","Jobs"}){Button x=new Button(this);x.setText(t);tabs.addView(x,new LinearLayout.LayoutParams(0,-2,1));x.setOnClickListener(v->tab(t));}
-        ScrollView scroll=new ScrollView(this);LinearLayout content=column();content.addView(home);content.addView(settings);content.addView(jobs);scroll.addView(content);root.addView(scroll,new LinearLayout.LayoutParams(-1,0,1));setContentView(root);
+        home=column();settings=column();jobs=column();preferences=column();
+        for(String t:new String[]{"Home","Printers","History","Settings"}){Button x=new Button(this);x.setText(t);tabs.addView(x,new LinearLayout.LayoutParams(0,-2,1));x.setOnClickListener(v->tab(t));}
+        ScrollView scroll=new ScrollView(this);LinearLayout content=column();content.addView(home);content.addView(settings);content.addView(jobs);content.addView(preferences);scroll.addView(content);root.addView(scroll,new LinearLayout.LayoutParams(-1,0,1));setContentView(root);
         if(Build.VERSION.SDK_INT>=35)root.setOnApplyWindowInsetsListener((v,insets)->{
             Insets edges=insets.getInsets(WindowInsets.Type.systemBars()|WindowInsets.Type.displayCutout()|WindowInsets.Type.ime());
             v.setPadding(20+edges.left,20+edges.top,20+edges.right,20+edges.bottom);return insets;
@@ -58,7 +58,8 @@ public class MainActivity extends Activity {
             public void onNothingSelected(AdapterView<?> p){}
             public void onItemSelected(AdapterView<?> p,View v,int pos,long id){updatePreview();}
         });
-        button(home,"Print via configured printer",()->submit(true,false));button(home,"Android system printing",this::systemPrint);
+        button(home,"Print via configured printer",()->submit(true,false));label(preferences,"Advanced printing");button(preferences,"Android system printing fallback",this::systemPrint);
+        label(preferences,"Documents are processed locally. Prefer encrypted IPPS; unencrypted connections require approval.");
         button(settings,"Saved printers",()->chooseProfile(false));button(settings,"New printer",this::newPrinter);
         button(settings,"Remove a saved printer",()->chooseProfile(true));
         button(settings,"Discover advertised printers",this::discover);
@@ -115,7 +116,7 @@ public class MainActivity extends Activity {
     EditText field(LinearLayout l,String hint,String value){EditText v=new EditText(this);v.setSingleLine(true);v.setHint(hint);v.setText(value);l.addView(v);return v;}
     Spinner spinner(LinearLayout l,String[] options){Spinner s=new Spinner(this);s.setAdapter(new ArrayAdapter<String>(this,android.R.layout.simple_spinner_dropdown_item,options));l.addView(s);return s;}
     void button(LinearLayout l,String text,Runnable r){Button b=new Button(this);b.setText(text);l.addView(b);b.setOnClickListener(v->r.run());}
-    void tab(String t){if(show!=null)show.setChecked(false);home.setVisibility(t.equals("Home")?View.VISIBLE:View.GONE);settings.setVisibility(t.equals("Printers")?View.VISIBLE:View.GONE);jobs.setVisibility(t.equals("Jobs")?View.VISIBLE:View.GONE);}
+    void tab(String t){if(show!=null)show.setChecked(false);home.setVisibility(t.equals("Home")?View.VISIBLE:View.GONE);settings.setVisibility(t.equals("Printers")?View.VISIBLE:View.GONE);jobs.setVisibility(t.equals("History")?View.VISIBLE:View.GONE);preferences.setVisibility(t.equals("Settings")?View.VISIBLE:View.GONE);}
     String val(EditText t){return t.getText().toString().trim();}String endpoint(){return val(host)+"|"+val(port)+"|"+val(path)+"|"+protocol.getSelectedItemPosition()+"|"+val(user);}
     String active="";
     int lastProtocol=-1;
@@ -354,7 +355,7 @@ public class MainActivity extends Activity {
             if(p<1||p>65535||h.isEmpty())throw new IOException("Check printer address and port.");
             if(!endpoint().equals(credentialEndpoint))throw new IOException("Re-enter login details for this printer.");
             if(mode!=1&&mode<4&&!allow)throw new IOException("Allow unencrypted printing only on trusted Wi-Fi.");
-            int[] selection=print?selected():new int[]{0};int count=print?Integer.parseInt(val(copies)):1;
+            int[] selection=print&&input!=null?selected():new int[]{0};int count=print&&input!=null?Integer.parseInt(val(copies)):1;
             int total=selection.length*count;
             if(count<1||count>10||total>100)throw new IOException("Choose 1–100 pages, up to 10 copies.");
             if((print||validate)&&lang==5)throw new IOException("Choose a compatible printer language or use system printing.");
@@ -393,8 +394,8 @@ public class MainActivity extends Activity {
                     }catch(Exception e){runOnUiThread(()->done("Failed · "+e.getMessage()+(print?" · check before retrying":""),print,title,total));}
                 });
             };
-            if(print)new AlertDialog.Builder(this).setTitle("Print "+total+(total==1?" page?":" pages?")).setMessage(h+" · "+driver.getSelectedItem())
-              .setNegativeButton("Cancel",null).setPositiveButton("Print",(d,w)->action.run()).show();
+            if(print)new AlertDialog.Builder(this).setTitle("Confirm printing").setMessage("Printer: "+(val(nickname).isEmpty()?h:val(nickname))+"\nDocument: "+name+"\nPaper: "+paper.getSelectedItem()+"\nCopies: "+count+"\nTotal pages: "+total+"\nDriver: "+driver.getSelectedItem()+(mode!=1&&mode<4?"\nUnencrypted connection — trusted Wi-Fi only.":""))
+              .setNegativeButton("Cancel",null).setPositiveButton("Print "+total+(total==1?" page":" pages"),(d,w)->action.run()).show();
             else action.run();
         }catch(Exception e){toast(e.getMessage());}
     }
