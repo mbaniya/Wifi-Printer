@@ -115,6 +115,7 @@ struct PrintDesk: View {
                         NavigationLink { PDFDesk() } label: { PastelToolTile(title: "Merge & split PDF", symbol: "doc.on.doc", colour: PastelTheme.lavender) }
                         NavigationLink { PDFCompressionView() } label: { PastelToolTile(title: "Compress PDF", symbol: "arrow.down.right.and.arrow.up.left", colour: PastelTheme.peach) }
                         NavigationLink { OCRDesk() } label: { PastelToolTile(title: "Extract text & OCR", symbol: "text.viewfinder", colour: PastelTheme.pink) }
+                        NavigationLink { BatchImageDesk() } label: { PastelToolTile(title: "Batch images", symbol: "square.stack", colour: PastelTheme.mint) }
                     }.buttonStyle(.plain)
                 }.listRowBackground(Color.clear)
                 #endif
