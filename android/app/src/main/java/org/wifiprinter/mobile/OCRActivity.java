@@ -138,7 +138,7 @@ public class OCRActivity extends Activity {
             finally{if(tess!=null)tess.recycle();if(temp!=null)temp.delete();}
         });
     }
-    private static String addPage(PDDocument doc,TessBaseAPI tess,Bitmap bitmap,float w,float h)throws IOException{
+    static String addPage(PDDocument doc,TessBaseAPI tess,Bitmap bitmap,float w,float h)throws IOException{
         tess.setImage(bitmap);String recognized=tess.getUTF8Text();if(recognized==null)recognized="";
         PDPage page=new PDPage(new PDRectangle(w,h));doc.addPage(page);
         try(PDPageContentStream stream=new PDPageContentStream(doc,page)){
