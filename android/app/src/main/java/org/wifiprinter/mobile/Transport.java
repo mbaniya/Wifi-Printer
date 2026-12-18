@@ -17,6 +17,9 @@ final class Transport {
         d.writeByte(tag);d.writeShort(n.length);d.write(n);d.writeShort(v.length);d.write(v);
     }
     static byte[] ipp(String host,int port,String path,boolean tls,String user,String pass,String format,byte[] job,int op,boolean consent,JobOptions options)throws Exception{
+        return ipp(host,port,path,tls,user,pass,format,job,op,consent,options,null);
+    }
+    static byte[] ipp(String host,int port,String path,boolean tls,String user,String pass,String format,byte[] job,int op,boolean consent,JobOptions options,Integer jobId)throws Exception{
         local(host);if(!tls&&!consent)throw new IOException("Enable unencrypted printing only on trusted Wi-Fi.");
         if(!path.startsWith("/"))path="/"+path;
         URI url=new URI(tls?"https":"http",null,host,port,path,null,null);
@@ -26,9 +29,17 @@ final class Transport {
         d.writeShort(0x0101);d.writeShort(op);d.writeInt(id);d.writeByte(1);
         attr(d,0x47,"attributes-charset","utf-8");attr(d,0x48,"attributes-natural-language","en");
         if(op!=0x4002)attr(d,0x45,"printer-uri",printer.toString());
+        if(op==8){
+            if(jobId==null||jobId<=0)throw new IOException("Invalid job ID.");
+            d.writeByte(0x21);d.writeShort(6);d.write("job-id".getBytes(StandardCharsets.US_ASCII));d.writeShort(4);d.writeInt(jobId);
+        }
         attr(d,0x42,"requesting-user-name",user.isEmpty()?"mobile":user);
         if(op==2||op==4){attr(d,0x42,"job-name","WiFi Printer");attr(d,0x49,"document-format",format);}
-        else attr(d,0x44,"requested-attributes","all");
+        else if(op==10){
+            attr(d,0x44,"which-jobs","not-completed");
+            d.writeByte(0x22);d.writeShort(7);d.write("my-jobs".getBytes(StandardCharsets.US_ASCII));d.writeShort(1);d.writeByte(1);
+            attr(d,0x44,"requested-attributes","job-id");attr(d,0x44,"","job-name");attr(d,0x44,"","job-state");
+        }else if(op!=8)attr(d,0x44,"requested-attributes","all");
         if((op==2||op==4)&&format.equals("application/pdf")){
             d.writeByte(2);
             attr(d,0x44,"media",options.media());
