@@ -1,5 +1,6 @@
 <resources>
     <color name="pastel_background">#191824</color><color name="pastel_surface">#29283A</color><color name="pastel_text">#F0EDF9</color><color name="pastel_accent">#B9AEFF</color><color name="pastel_selected">#403968</color>
+    <color name="pastel_mint">#294538</color><color name="pastel_blue">#263D53</color><color name="pastel_peach">#4F3930</color>
     <style name="WifiPrinterTheme" parent="android:style/Theme.Material.NoActionBar">
         <item name="android:colorAccent">@color/pastel_accent</item>
         <item name="android:windowBackground">@color/pastel_background</item>
