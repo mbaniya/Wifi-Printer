@@ -112,6 +112,7 @@ struct PrintDesk: View {
                     NavigationLink { ScanLibraryView() } label: { Label("Scan and saved documents", systemImage: "doc.viewfinder") }
                     NavigationLink { ConversionDesk() } label: { Label("Convert or compress images", systemImage: "photo") }
                     NavigationLink { PDFDesk() } label: { Label("Merge, extract and reorder PDFs", systemImage: "doc.on.doc") }
+                    NavigationLink { PDFCompressionView() } label: { Label("Compress PDF", systemImage: "arrow.down.right.and.arrow.up.left") }
                 }
                 #endif
                 Section("Recent jobs") {
