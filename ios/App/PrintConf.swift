@@ -224,6 +224,11 @@ struct PrintDesk: View {
                         Button("Use suggested driver: \(suggestedDriver)") { driver = suggestedDriver }
                     }
                     Button("Validate print settings") { send(.validateJob) }.disabled(wire != "IPP / IPPS")
+                    #if !PRINT_SHARE
+                    if wire == "IPP / IPPS" && !host.isEmpty && (credentialEndpoint.isEmpty || credentialEndpoint == endpoint) {
+                        NavigationLink("Live print queue") { LivePrinterQueue(config: config()) }
+                    }
+                    #endif
                     Button("Prepare test page") { prepareTestPage(); tab = 0 }
                     Text(status)
                     if !detail.isEmpty { Text(detail).font(.caption).textSelection(.enabled) }
@@ -546,6 +551,8 @@ struct PrintDesk: View {
                     job = response.jobID
                     status = "Job accepted • check the printer"
                     record(status,name:title,pages:total)
+                case .getJobs, .cancelJob:
+                    status = "Queue operation accepted"
                 case .getJobAttributes:
                     status = response.jobState ?? "Job queried"
                     if let i = history.firstIndex(where: { $0.id == trackedRecord }) {
