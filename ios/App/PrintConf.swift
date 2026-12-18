@@ -68,6 +68,10 @@ struct PrintDesk: View {
     @State private var showDiscovery = false
     @State private var credentialEndpoint = ""
     @State private var remembered = false
+    @State private var showEditor = false
+    @State private var editingProfileID: UUID?
+    @State private var deletingProfile: SavedPrinter?
+    @State private var showDiagnostics = false
 
 
     var body: some View {
@@ -88,7 +92,7 @@ struct PrintDesk: View {
             Form {
                 Section {
                     HStack(spacing:14) {
-                        Image(systemName:"printer.fill").font(.title).foregroundStyle(.teal)
+                        Image(systemName:"printer.fill").font(.title).foregroundStyle(PastelTheme.accent)
                         VStack(alignment:.leading,spacing:5) {
                             Text(profileName.isEmpty ? (host.isEmpty ? "No printer configured" : host) : profileName).font(.headline)
                             Text(status).font(.subheadline).foregroundStyle(failed ? Color.red : Color.secondary)
@@ -123,7 +127,6 @@ struct PrintDesk: View {
                     if VNDocumentCameraViewController.isSupported {
                         Button { scanning = true } label: { Label("Scan with camera",systemImage:"doc.viewfinder") }
                     }
-                    Button("System AirPrint") { nativePrint() }.disabled(document == nil || selectedPages.isEmpty)
                     #endif
                 }.disabled(busy)
                 Section("Document") {
@@ -160,7 +163,7 @@ struct PrintDesk: View {
                     }.buttonStyle(.borderedProminent).disabled(busy || selectedPages.isEmpty || host.isEmpty)
                 } footer: { Text("Rendered on this device. Direct PDF preserves colour. Raster drivers print in black and white.") }
             }
-            .navigationTitle("WiFi Printer").tint(.teal)
+            .navigationTitle("WiFi Printer").tint(PastelTheme.accent)
             .scrollDismissesKeyboard(.interactively)
             .onChange(of: photo) { _, item in
                 Task {
@@ -205,44 +208,75 @@ struct PrintDesk: View {
         NavigationStack {
             Form {
                 Section("Saved printers") {
+                    if profiles.isEmpty { Text("No saved printers. Add or discover one below.").font(.subheadline).foregroundStyle(.secondary) }
                     ForEach(profiles) { p in
-                        Button { load(p) } label: { VStack(alignment: .leading) { Text(p.name); Text(p.host + ":" + p.port).font(.caption) } }
-                    }.onDelete { offsets in
-                        for index in offsets {
-                            let id = profiles[index].id.uuidString
-                            LocalStore.removePassword(id)
-                            if id == preferred { resetPrinter() }
+                        HStack {
+                            Button {
+                                load(p); editingProfileID = nil; showEditor = false
+                            } label: {
+                                HStack {
+                                    Image(systemName: preferred == p.id.uuidString ? "checkmark.circle.fill" : "printer")
+                                    VStack(alignment: .leading) {
+                                        Text(p.name).font(.headline)
+                                        Text(p.host + ":" + p.port).font(.caption).foregroundStyle(.secondary)
+                                    }
+                                }
+                            }.buttonStyle(.borderless)
+                            Spacer()
+                            Menu {
+                                Button("Edit") { load(p); editingProfileID = p.id; showEditor = true }
+                                Button("Select as default") { load(p); editingProfileID = nil; showEditor = false }
+                                Button("Remove", role: .destructive) { deletingProfile = p }
+                            } label: { Image(systemName: "ellipsis.circle").accessibilityLabel("Manage " + p.name) }
                         }
-                        profiles.remove(atOffsets: offsets); LocalStore.write(profiles, "profiles")
                     }
-                    Button("New printer") { resetPrinter() }
-                    Button("Discover network printers") { discovery.start(); showDiscovery = true }
-                    Button("Find shared CUPS queues") { findQueues() }.disabled(host.isEmpty || busy || wire != "IPP / IPPS")
-                    ForEach(queueResults, id: \.self) { value in Button(value) { path = value; credentialEndpoint = endpoint; queueResults = [] } }
+                    Button { resetPrinter(); editingProfileID = nil; showEditor = true } label: { Label("Add printer", systemImage: "plus.circle") }
+                    Button { discovery.start(); showDiscovery = true } label: { Label("Discover printers", systemImage: "wifi") }
+                }.disabled(busy)
+                if showEditor {
+                    Section(editingProfileID == nil ? "Add printer" : "Edit printer") {
+                        TextField("Printer name", text: $profileName)
+                        connection
+                        Toggle("Remember password on this device", isOn: $remembered)
+                        Button("Find shared CUPS queues") { findQueues() }.disabled(host.isEmpty || busy || wire != "IPP / IPPS")
+                        ForEach(queueResults, id: \.self) { value in Button(value) { path = value; credentialEndpoint = endpoint; queueResults = [] } }
+                        Button("Save printer profile") { saveProfile() }
+                        Button("Close editor") { showEditor = false; editingProfileID = nil }
+                    }.disabled(busy)
                 }
-                .disabled(busy)
-                Section("Manual configuration") {
-                    TextField("Printer name", text: $profileName)
-                    connection
-                    Toggle("Remember password on this device", isOn: $remembered)
-                    Button("Save printer profile") { saveProfile() }
-                }.disabled(busy)
-                Section("Diagnostics") {
-                    Button("Check connection") { send(.getPrinterAttributes) }
-                    if let suggestedDriver {
-                        Button("Use suggested driver: \(suggestedDriver)") { driver = suggestedDriver }
-                    }
-                    Button("Validate print settings") { send(.validateJob) }.disabled(wire != "IPP / IPPS")
-                    #if !PRINT_SHARE
-                    if wire == "IPP / IPPS" && !host.isEmpty && (credentialEndpoint.isEmpty || credentialEndpoint == endpoint) {
-                        NavigationLink("Live print queue") { LivePrinterQueue(config: config()) }
-                    }
-                    #endif
-                    Button("Prepare test page") { prepareTestPage(); tab = 0 }
-                    Text(status)
-                    if !detail.isEmpty { Text(detail).font(.caption).textSelection(.enabled) }
-                }.disabled(busy)
+                if !host.isEmpty {
+                    Section("Selected printer") {
+                        Text(profileName.isEmpty ? host : profileName).font(.headline)
+                        if wire != "IPP / IPPS" || transport == .ipp {
+                            Text(allowPlain ? "Unencrypted connection approved for this session" : "Legacy connection: approval required").font(.caption)
+                            Toggle("Allow unencrypted connection", isOn: $allowPlain)
+                        }
+                        #if !PRINT_SHARE
+                        if wire == "IPP / IPPS" && (credentialEndpoint.isEmpty || credentialEndpoint == endpoint) {
+                            NavigationLink("Live print queue") { LivePrinterQueue(config: config()) }
+                        }
+                        #endif
+                        DisclosureGroup("Advanced diagnostics", isExpanded: $showDiagnostics) {
+                            Button("Check connection") { send(.getPrinterAttributes) }
+                            if let suggestedDriver {
+                                Button("Use suggested driver: \(suggestedDriver)") { driver = suggestedDriver }
+                            }
+                            Button("Validate print settings") { send(.validateJob) }.disabled(wire != "IPP / IPPS")
+                            Button("Prepare test page") { prepareTestPage(); tab = 0 }
+                            Text(status)
+                            if !detail.isEmpty { Text(detail).font(.caption).textSelection(.enabled) }
+                        }
+                    }.disabled(busy)
+                }
             }.navigationTitle("Printers")
+            .confirmationDialog("Remove saved printer?", isPresented: Binding(get: { deletingProfile != nil }, set: { if !$0 { deletingProfile = nil } }), presenting: deletingProfile) { p in
+                Button("Remove printer and password", role: .destructive) {
+                    LocalStore.removePassword(p.id.uuidString)
+                    profiles.removeAll { $0.id == p.id }; LocalStore.write(profiles, "profiles")
+                    if preferred == p.id.uuidString { resetPrinter() }
+                    showEditor = false; editingProfileID = nil
+                }
+            } message: { p in Text(p.name) }
             .sheet(isPresented: $showDiscovery, onDismiss: { discovery.stop() }) {
                 NavigationStack {
                     List {
@@ -254,7 +288,7 @@ struct PrintDesk: View {
                                 transport = result.secure ? .ipps : .ipp
                                 wire = result.wire
                                 auth = .none; password = ""; username = ""; pin = ""; allowPlain = false; remembered = false
-                                driver = result.suggestedDriver ?? "Choose driver"; showDiscovery = false
+                                driver = result.suggestedDriver ?? "Choose driver"; showDiscovery = false; editingProfileID = nil; showEditor = true
                             } label: { VStack(alignment: .leading) { Text(result.name); Text("\(result.host):\(result.port) \(result.path)").font(.caption); Text(result.suggestedDriver.map { "Suggested: "+$0 } ?? "Select a compatible driver manually").font(.caption) } }
                         }
                     }.navigationTitle("Nearby printers").toolbar { ToolbarItem(placement:.confirmationAction) { Button("Done") { showDiscovery = false } } }
@@ -282,8 +316,23 @@ struct PrintDesk: View {
                     Text("WiFi Printer \(version) (\(number))")
                 }
             }.navigationTitle("Jobs")
-        }.tabItem { Label("Jobs", systemImage: "clock") }.tag(2)
-        }.tint(.teal)
+        }.tabItem { Label("History", systemImage: "clock") }.tag(2)
+        NavigationStack {
+            Form {
+                Section("Privacy") {
+                    Text("Documents are processed on this device. Encrypted IPPS is preferred; legacy connections require explicit approval.")
+                }
+                #if !PRINT_SHARE
+                Section("Advanced") {
+                    Button("System AirPrint fallback") { nativePrint() }.disabled(busy || document == nil || selectedPages.isEmpty)
+                }
+                #endif
+                Section("About") {
+                    Text("WiFi Printer · local printing and document tools")
+                }
+            }.navigationTitle("Settings")
+        }.tabItem { Label("Settings", systemImage: "gearshape") }.tag(3)
+        }.tint(PastelTheme.accent)
         .onAppear {
             guard !restored else { return }
             restored = true
@@ -434,11 +483,11 @@ struct PrintDesk: View {
         do {
             guard !host.isEmpty, let p = Int(port), (1...65535).contains(p) else { throw PrintError.message("Enter a valid address and port.") }
             let name = profileName.isEmpty ? host : profileName
-            let old = profiles.first { $0.name == name && $0.host == host && $0.path == path && $0.port == port && $0.wire == wire && $0.transport == transport.rawValue && $0.username == username }
+            let old = profiles.first { $0.id == editingProfileID } ?? profiles.first { $0.name == name && $0.host == host && $0.path == path && $0.port == port && $0.wire == wire && $0.transport == transport.rawValue && $0.username == username }
             let profile = SavedPrinter(id: old?.id ?? UUID(), paper:sheet.paper, resolution:dpi, name:name, host:host, port:port, path:path, transport:transport.rawValue, auth:auth.rawValue, username:username, fingerprint:pin, format:format.rawValue, driver:driver, wire:wire)
             if remembered && auth != .none && !password.isEmpty { try LocalStore.savePassword(password, profile.id.uuidString) } else { LocalStore.removePassword(profile.id.uuidString) }
             profiles.removeAll { $0.id == profile.id }; profiles.insert(profile, at:0); LocalStore.write(profiles, "profiles")
-            preferred = profile.id.uuidString; profileName = name; status = "Printer saved"; failed = false
+            preferred = profile.id.uuidString; profileName = name; status = "Printer saved"; failed = false; showEditor = false; editingProfileID = nil
         } catch { showError(error) }
     }
     private func load(_ p: SavedPrinter) {
