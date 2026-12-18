@@ -18,7 +18,7 @@ public class ScanActivity extends Activity {
     private final ArrayList<ScanPage> pages=new ArrayList<>();
     private Bitmap original;private CropView crop;private TextView status;private Spinner filter;
     private Button choose,camera,reset,accept,remove,savePdf,saveJpeg;
-    private File capture;private byte[] output;private boolean busy;private int pendingFormat;
+    private File capture;private byte[] output;private boolean busy;
     private static final class ScanPage{
         final byte[] jpeg;final int w,h;ScanPage(byte[] jpeg,int w,int h){this.jpeg=jpeg;this.w=w;this.h=h;}
     }
@@ -165,7 +165,7 @@ public class ScanActivity extends Activity {
     private static final class CropView extends View{
         Bitmap image;float[] points;final Paint paint=new Paint(Paint.ANTI_ALIAS_FLAG|Paint.FILTER_BITMAP_FLAG);final RectF box=new RectF();int moving=-1;
         CropView(Context c){super(c);setContentDescription("Document crop. Drag four corner handles.");reset();}
-        void reset(){points=new float[]{0.02f,0.02f,0.98f,0.02f,0.98f,0.98f,0.02f,0.98f};invalidate();}
+        void reset(){points=new float[]{0,0,1,0,1,1,0,1};invalidate();}
         void setImage(Bitmap b,float[] p){image=b;reset();if(p!=null)points=p.clone();invalidate();}
         @Override protected void onDraw(Canvas c){super.onDraw(c);c.drawColor(Color.rgb(240,239,248));if(image==null)return;
             float scale=Math.min((float)getWidth()/image.getWidth(),(float)getHeight()/image.getHeight());float w=image.getWidth()*scale,h=image.getHeight()*scale;
