@@ -38,6 +38,7 @@ public class MainActivity extends Activity {
         });
         status=label(home,"Choose a document or configure a printer.");recent=label(home,getPreferences(0).getString("jobs","No recent jobs").split("\n\n")[0]);
         filename=label(home,name);
+        button(home,"Image conversion and compression",()->startActivity(new Intent(this,DocumentToolsActivity.class)));
         button(home,"Capture document with camera",this::camera);
         button(home,"Choose PDF or photo",()->{Intent i=new Intent(Intent.ACTION_OPEN_DOCUMENT);i.setType("*/*");i.putExtra(Intent.EXTRA_MIME_TYPES,new String[]{"application/pdf","image/*"});i.addCategory(Intent.CATEGORY_OPENABLE);startActivityForResult(i,1);});
         button(home,"Use test page",()->{if(source!=null)source.delete();input=null;name="Test page";pdf=false;pages=1;previewIndex=0;range.setText("");updatePreview();});
