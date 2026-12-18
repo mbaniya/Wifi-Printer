@@ -8,6 +8,7 @@
         <provider android:name="androidx.core.content.FileProvider" android:authorities="${applicationId}.capture" android:exported="false" android:grantUriPermissions="true">
             <meta-data android:name="android.support.FILE_PROVIDER_PATHS" android:resource="@xml/capture"/>
         </provider>
+        <activity android:name=".ScanActivity" android:exported="false"/>
         <activity android:name=".PDFToolsActivity" android:exported="false"/>
         <activity android:name=".DocumentToolsActivity" android:exported="false"/>
         <activity android:name=".MainActivity" android:exported="true">
