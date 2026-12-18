@@ -12,6 +12,9 @@ on:
       - 'scripts/**'
       - '.github/workflows/**'
   workflow_dispatch:
+concurrency:
+  group: android-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 permissions:
   contents: read
 jobs:
@@ -36,10 +39,21 @@ jobs:
           javac -d "$RUNNER_TEMP" android/app/src/main/java/org/wifiprinter/mobile/RasterPdf.java tests/RasterPdfTest.java
           java -ea -cp "$RUNNER_TEMP" org.wifiprinter.mobile.RasterPdfTest
       - run: gradle -p android :app:assembleDebug :app:assembleRelease :app:bundleRelease :app:assembleDebugAndroidTest
+      - name: Verify beta metadata and APK signature, generate checksums
+        run: |
+          set -eu
+          tools="$(find "$ANDROID_HOME/build-tools" -maxdepth 1 -mindepth 1 -type d | sort -V | tail -1)"
+          apk=android/app/build/outputs/apk/debug/app-debug.apk
+          "$tools/aapt" dump badging "$apk" | grep -F "name='org.wifiprinter.mobile' versionCode='6' versionName='0.9.0-beta.1'"
+          "$tools/apksigner" verify --verbose "$apk"
+          mkdir -p android/app/build/beta
+          cp "$apk" android/app/build/beta/WiFi-Printer-0.9.0-beta.1-debug.apk
+          cd android/app/build/beta
+          sha256sum *.apk > SHA256SUMS.txt
       - uses: actions/upload-artifact@v4
         with:
           name: WiFi-Printer-Android-development
-          path: android/app/build/outputs/apk/debug/*.apk
+          path: android/app/build/beta/
           if-no-files-found: error
       - uses: actions/upload-artifact@v4
         with:
