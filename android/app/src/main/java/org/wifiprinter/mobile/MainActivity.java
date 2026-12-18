@@ -39,10 +39,13 @@ public class MainActivity extends Activity {
         });
         status=label(home,"Choose a document or configure a printer.");status.setBackground(card(R.color.pastel_selected));status.setPadding(18,18,18,18);recent=label(home,getPreferences(0).getString("jobs","No recent jobs").split("\n\n")[0]);
         filename=label(home,name);
-        button(home,"Extract text and searchable PDF",()->startActivity(new Intent(this,OCRActivity.class)));
-        button(home,"Image conversion and compression",()->startActivity(new Intent(this,DocumentToolsActivity.class)));
-        button(home,"PDF merge, extract, reorder and compress",()->startActivity(new Intent(this,PDFToolsActivity.class)));
-        button(home,"Scan document with crop and filters",()->startActivity(new Intent(this,ScanActivity.class)));
+        label(home,"Document tools");
+        LinearLayout first=new LinearLayout(this),second=new LinearLayout(this);home.addView(first);home.addView(second);
+        tool(first,"Scan & library",R.color.pastel_mint,()->startActivity(new Intent(this,ScanActivity.class)));
+        tool(first,"Image tools",R.color.pastel_blue,()->startActivity(new Intent(this,DocumentToolsActivity.class)));
+        tool(second,"PDF tools",R.color.pastel_peach,()->startActivity(new Intent(this,PDFToolsActivity.class)));
+        tool(second,"Extract text & OCR",R.color.pastel_selected,()->startActivity(new Intent(this,OCRActivity.class)));
+        label(home,"Print a document");
         button(home,"Capture document with camera",this::camera);
         button(home,"Choose PDF or photo",()->{Intent i=new Intent(Intent.ACTION_OPEN_DOCUMENT);i.setType("*/*");i.putExtra(Intent.EXTRA_MIME_TYPES,new String[]{"application/pdf","image/*"});i.addCategory(Intent.CATEGORY_OPENABLE);startActivityForResult(i,1);});
         button(home,"Use test page",()->{if(source!=null)source.delete();input=null;name="Test page";pdf=false;pages=1;previewIndex=0;range.setText("");updatePreview();});
@@ -129,6 +132,10 @@ public class MainActivity extends Activity {
     EditText field(LinearLayout l,String hint,String value){EditText v=new EditText(this);v.setSingleLine(true);v.setHint(hint);v.setText(value);l.addView(v);return v;}
     Spinner spinner(LinearLayout l,String[] options){Spinner s=new Spinner(this);s.setAdapter(new ArrayAdapter<String>(this,android.R.layout.simple_spinner_dropdown_item,options));l.addView(s);return s;}
     android.graphics.drawable.GradientDrawable card(int color){android.graphics.drawable.GradientDrawable d=new android.graphics.drawable.GradientDrawable();d.setColor(getColor(color));d.setCornerRadius(14*getResources().getDisplayMetrics().density);return d;}
+    void tool(LinearLayout row,String title,int colour,Runnable action){
+        Button b=new Button(this);b.setText(title);b.setAllCaps(false);b.setTextSize(14);b.setTextColor(getColor(R.color.pastel_text));b.setBackgroundTintList(android.content.res.ColorStateList.valueOf(getColor(colour)));
+        b.setMinHeight((int)(76*getResources().getDisplayMetrics().density));LinearLayout.LayoutParams lp=new LinearLayout.LayoutParams(0,-2,1);lp.setMargins(4,4,4,4);row.addView(b,lp);b.setOnClickListener(v->action.run());
+    }
     void button(LinearLayout l,String text,Runnable r){Button b=new Button(this);b.setText(text);b.setAllCaps(false);b.setTextSize(14);l.addView(b);b.setOnClickListener(v->r.run());}
     void tab(String t){for(Map.Entry<String,Button> e:navigation.entrySet()){e.getValue().setBackgroundTintList(android.content.res.ColorStateList.valueOf(getColor(e.getKey().equals(t)?R.color.pastel_selected:R.color.pastel_surface)));}if(show!=null)show.setChecked(false);home.setVisibility(t.equals("Home")?View.VISIBLE:View.GONE);settings.setVisibility(t.equals("Printers")?View.VISIBLE:View.GONE);jobs.setVisibility(t.equals("History")?View.VISIBLE:View.GONE);preferences.setVisibility(t.equals("Settings")?View.VISIBLE:View.GONE);}
     String val(EditText t){return t.getText().toString().trim();}String endpoint(){return val(host)+"|"+val(port)+"|"+val(path)+"|"+protocol.getSelectedItemPosition()+"|"+val(user);}
