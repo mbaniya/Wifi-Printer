@@ -14,18 +14,28 @@ struct BatchImageDesk: View {
     @State private var items: [Item] = []
     @State private var outputs: [URL] = []
     @State private var importing = false
+    @State private var pdfInput = false
+    @State private var selectingPDF = false
+    @State private var confirmPDF = false
     @State private var busy = false
     @State private var quality = 0.7
     @State private var dimension = 1600.0
-    @State private var status = "Choose up to 10 images totaling 32 MB."
+    @State private var status = "Choose up to 10 images or PDFs totaling 32 MB."
     var body: some View {
         Form {
-            Section("Images") {
-                Button("Choose images") { importing = true }.disabled(busy)
+            Section("Input files") {
+                Button("Choose images") { selectingPDF = false; importing = true }.disabled(busy)
+                Button("Choose PDFs") { selectingPDF = true; importing = true }.disabled(busy)
                 ForEach(items) { item in Text(item.name).lineLimit(1) }
                     .onMove { from, to in items.move(fromOffsets: from, toOffset: to); outputs = [] }
                     .onDelete { items.remove(atOffsets: $0); outputs = [] }
             }.disabled(busy)
+            if pdfInput {
+                Section("PDF compression") {
+                    Text("Best-effort PDF rewrite; only smaller copies are exported. Interactive document features may change.").font(.footnote)
+                    Button("Try compressing all PDFs") { confirmPDF = true }.disabled(items.isEmpty || busy)
+                }
+            } else {
             Section("Output settings") {
                 LabeledContent("JPEG quality", value: "\(Int(quality*100))%")
                 Slider(value: $quality, in: 0.2...1)
@@ -34,6 +44,7 @@ struct BatchImageDesk: View {
                 Button("Compress images") { process(pdf: false) }.disabled(items.isEmpty)
                 Button("Combine images into PDF") { process(pdf: true) }.disabled(items.isEmpty)
             }.disabled(busy)
+            }
             if busy { ProgressView() }
             Text(status).font(.footnote)
             if !outputs.isEmpty {
@@ -42,11 +53,11 @@ struct BatchImageDesk: View {
                     ForEach(outputs, id: \.self) { url in ShareLink(item: url) { Text(url.lastPathComponent) } }
                 }
             }
-        }.navigationTitle("Batch image tools").toolbar { EditButton().disabled(busy) }
-        .fileImporter(isPresented: $importing, allowedContentTypes: [.image], allowsMultipleSelection: true) { result in
+        }.navigationTitle("Batch document tools").toolbar { EditButton().disabled(busy) }
+        .fileImporter(isPresented: $importing, allowedContentTypes: selectingPDF ? [.pdf] : [.image], allowsMultipleSelection: true) { result in
             do {
                 let urls = try result.get()
-                guard (1...10).contains(urls.count) else { throw PrintError.message("Choose 1–10 images.") }
+                guard (1...10).contains(urls.count) else { throw PrintError.message("Choose 1–10 files.") }
                 var loaded: [Item] = []; var total = 0
                 for url in urls {
                     let access = url.startAccessingSecurityScopedResource()
@@ -54,16 +65,61 @@ struct BatchImageDesk: View {
                     let count = try url.resourceValues(forKeys: [.fileSizeKey]).fileSize ?? 0
                     guard count > 0, count <= 32*1024*1024-total else { throw PrintError.message("Combined input limit: 32 MB.") }
                     let bytes = try Data(contentsOf: url)
-                    guard !bytes.isEmpty, bytes.count <= 32*1024*1024-total, CGImageSourceCreateWithData(bytes as CFData, nil) != nil else {
-                        throw PrintError.message("Invalid or oversized image.")
+                    guard !bytes.isEmpty, bytes.count <= 32*1024*1024-total else { throw PrintError.message("Invalid file size.") }
+                    if selectingPDF {
+                        guard bytes.starts(with: Data("%PDF-".utf8)) else { throw PrintError.message("Not a PDF.") }
+                    } else {
+                        guard CGImageSourceCreateWithData(bytes as CFData, nil) != nil else { throw PrintError.message("Invalid image.") }
                     }
                     total += bytes.count; loaded.append(Item(name: url.lastPathComponent, data: bytes))
                 }
-                items = loaded; outputs = []; status = "\(items.count) images · " + size(total) + ". Reorder using Edit."
+                items = loaded; pdfInput = selectingPDF; outputs = []; status = "\(items.count) files · " + size(total) + ". Reorder using Edit."
+            } catch { status = error.localizedDescription }
+        }
+        .confirmationDialog("Rewrite PDFs as compact copies?", isPresented: $confirmPDF, titleVisibility: .visible) {
+            Button("Compress PDFs") { compressPDFs() }
+            Button("Cancel", role: .cancel) {}
+        } message: { Text("Only smaller copies with matching extracted text and page count are exported. Interactive features may change. Originals remain unchanged.") }
+    }
+    private func size(_ n: Int) -> String { ByteCountFormatter.string(fromByteCount: Int64(n), countStyle: .file) }
+    private func compressPDFs() {
+        guard pdfInput, !items.isEmpty, !busy else { return }
+        let selected = items
+        busy = true; outputs = []; status = "Rewriting PDFs locally…"
+        Task { @MainActor in
+            defer { busy = false }
+            do {
+                let result = try await Task.detached(priority: .userInitiated) { try Self.compact(selected) }.value
+                outputs = result.urls
+                status = "\(result.urls.count) smaller PDFs, \(result.skipped) not smaller, \(result.failed) failed. Output " + size(result.bytes) + ". Originals unchanged."
             } catch { status = error.localizedDescription }
         }
     }
-    private func size(_ n: Int) -> String { ByteCountFormatter.string(fromByteCount: Int64(n), countStyle: .file) }
+    nonisolated private static func compact(_ items: [Item]) throws -> (urls: [URL], bytes: Int, skipped: Int, failed: Int) {
+        let folder = FileManager.default.temporaryDirectory.appendingPathComponent("batch-" + UUID().uuidString, isDirectory: true)
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        var urls: [URL] = []; var total = 0; var skipped = 0; var failed = 0
+        do {
+            for (index, item) in items.enumerated() {
+                try autoreleasepool {
+                    guard let pdf = PDFDocument(data: item.data), !pdf.isLocked, !pdf.isEncrypted, pdf.allowsCopying,
+                          (1...40).contains(pdf.pageCount), let data = pdf.dataRepresentation(),
+                          let check = PDFDocument(data: data), check.pageCount == pdf.pageCount else { failed += 1; return }
+                    for page in 0..<pdf.pageCount {
+                        guard let original = pdf.page(at: page), let output = check.page(at: page),
+                              original.string == output.string else { failed += 1; return }
+                    }
+                    guard data.count < item.data.count else { skipped += 1; return }
+                    guard data.count <= 48*1024*1024-total else { throw PrintError.message("Batch output limit.") }
+                    let url = folder.appendingPathComponent(String(format: "Document-%02d.pdf", index+1))
+                    try data.write(to: url, options: [.atomic, .completeFileProtection])
+                    total += data.count; urls.append(url)
+                }
+            }
+            if urls.isEmpty { try? FileManager.default.removeItem(at: folder) }
+            return (urls, total, skipped, failed)
+        } catch { try? FileManager.default.removeItem(at: folder); throw error }
+    }
     private func process(pdf: Bool) {
         guard !items.isEmpty, !busy else { return }
         let selected = items, q = quality, maxSide = Int(dimension)
