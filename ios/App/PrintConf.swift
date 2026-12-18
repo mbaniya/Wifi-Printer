@@ -260,6 +260,7 @@ struct PrintDesk: View {
                         #endif
                         DisclosureGroup("Advanced diagnostics", isExpanded: $showDiagnostics) {
                             Button("Check connection") { send(.getPrinterAttributes) }
+                            if wire == "IPP / IPPS" && transport == .ipp { Button("Probe encrypted IPPS") { probeIPPS() } }
                             if let suggestedDriver {
                                 Button("Use suggested driver: \(suggestedDriver)") { driver = suggestedDriver }
                             }
@@ -293,7 +294,8 @@ struct PrintDesk: View {
                                 transport = result.secure ? .ipps : .ipp
                                 wire = result.wire
                                 auth = .none; password = ""; username = ""; pin = ""; allowPlain = false; remembered = false
-                                driver = result.suggestedDriver ?? "Choose driver"; showDiscovery = false; editingProfileID = nil; showEditor = true
+                                driver = "Choose driver"; showDiscovery = false; editingProfileID = nil; showEditor = true
+                                status = result.suggestedDriver.map { "Suggested language: " + $0 + ". Confirm compatibility before selecting." } ?? "Select a verified printer language."
                             } label: { VStack(alignment: .leading) { Text(result.name); Text("\(result.host):\(result.port) \(result.path)").font(.caption); Text(result.suggestedDriver.map { "Suggested: "+$0 } ?? "Select a compatible driver manually").font(.caption) } }
                         }
                     }.navigationTitle("Nearby printers").toolbar { ToolbarItem(placement:.confirmationAction) { Button("Done") { showDiscovery = false } } }
@@ -503,6 +505,21 @@ struct PrintDesk: View {
         format = PrintFormat(rawValue:p.format) ?? .octet; driver = p.driver; username = p.username; pin = p.fingerprint
         let saved = LocalStore.password(p.id.uuidString); password = saved ?? ""; remembered = saved != nil; credentialEndpoint = endpoint
         allowPlain = false; job = nil; status = "Printer selected"; failed = false
+    }
+    private func probeIPPS() {
+        guard !busy, wire == "IPP / IPPS", transport == .ipp, credentialEndpoint.isEmpty || credentialEndpoint == endpoint else { return }
+        // Read-only probe, without credentials or a TLS trust bypass. Does not edit the profile.
+        let probe = PrinterConfiguration(host: host, port: Int(port) ?? 0, path: path, transport: .ipps,
+            auth: .none, username: "", password: "", allowPlain: false, fingerprint: "", format: format)
+        busy = true; failed = false; status = "Checking encrypted IPPS…"; detail = ""
+        Task { @MainActor in
+            defer { busy = false }
+            do {
+                let response = try await IPPClient.send(probe, operation: .getPrinterAttributes)
+                detail = response.explanation
+                status = response.accepted ? "Encrypted queue responded. Edit printer to select IPPS if appropriate." : "Encrypted queue rejected the anonymous query. Check server configuration."
+            } catch { showError(error) }
+        }
     }
     private func findQueues() {
         guard credentialEndpoint.isEmpty || credentialEndpoint == endpoint else { showError(PrintError.message("Clear or re-enter credentials for this endpoint.")); return }
