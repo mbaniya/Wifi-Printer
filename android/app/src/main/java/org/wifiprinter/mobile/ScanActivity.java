@@ -17,7 +17,7 @@ public class ScanActivity extends Activity {
     private final ExecutorService worker=Executors.newSingleThreadExecutor();
     private final ArrayList<ScanPage> pages=new ArrayList<>();
     private Bitmap original;private CropView crop;private TextView status;private Spinner filter;
-    private Button choose,camera,reset,accept,remove,savePdf,saveJpeg;
+    private Button choose,camera,reset,accept,remove,savePdf,saveJpeg,review,librarySave,libraryOpen;
     private File capture;private byte[] output;private boolean busy;
     private static final class ScanPage{
         final byte[] jpeg;final int w,h;ScanPage(byte[] jpeg,int w,int h){this.jpeg=jpeg;this.w=w;this.h=h;}
@@ -35,6 +35,9 @@ public class ScanActivity extends Activity {
         filter=new Spinner(this);filter.setAdapter(new ArrayAdapter<String>(this,android.R.layout.simple_spinner_dropdown_item,new String[]{"Original","Grayscale","Black and white"}));form.addView(filter);
         accept=button(form,"Apply crop and add page",this::add);
         remove=button(form,"Remove last page",()->{if(!pages.isEmpty())pages.remove(pages.size()-1);message(pages.size()+" saved in session.");});
+        review=button(form,"Review and reorder pages",this::review);
+        librarySave=button(form,"Save session to local library",this::saveLibrary);
+        libraryOpen=button(form,"Open local scan library",this::openLibrary);
         savePdf=button(form,"Export scan PDF",()->export(true));
         saveJpeg=button(form,"Export last page JPEG",()->export(false));
         button(form,"Back",this::finish);
@@ -42,7 +45,7 @@ public class ScanActivity extends Activity {
         controls();
     }
     private Button button(LinearLayout l,String title,Runnable action){Button b=new Button(this);b.setText(title);l.addView(b);b.setOnClickListener(v->action.run());return b;}
-    private void controls(){choose.setEnabled(!busy&&pages.size()<10);camera.setEnabled(!busy&&pages.size()<10);crop.setEnabled(!busy);reset.setEnabled(!busy&&original!=null);accept.setEnabled(!busy&&original!=null&&pages.size()<10);filter.setEnabled(!busy);remove.setEnabled(!busy&&!pages.isEmpty());savePdf.setEnabled(!busy&&!pages.isEmpty());saveJpeg.setEnabled(!busy&&!pages.isEmpty());}
+    private void controls(){choose.setEnabled(!busy&&pages.size()<10);camera.setEnabled(!busy&&pages.size()<10);crop.setEnabled(!busy);reset.setEnabled(!busy&&original!=null);accept.setEnabled(!busy&&original!=null&&pages.size()<10);filter.setEnabled(!busy);remove.setEnabled(!busy&&!pages.isEmpty());savePdf.setEnabled(!busy&&!pages.isEmpty());saveJpeg.setEnabled(!busy&&!pages.isEmpty());review.setEnabled(!busy&&!pages.isEmpty());librarySave.setEnabled(!busy&&!pages.isEmpty());libraryOpen.setEnabled(!busy);}
     private void message(String s){if(isDestroyed())return;busy=false;status.setText(s);controls();}
     private void capture(){
         try{
@@ -66,7 +69,7 @@ public class ScanActivity extends Activity {
         else if(request==SAVE&&output!=null){
             final Uri uri=data.getData();final byte[] bytes=output;output=null;busy=true;controls();
             worker.execute(()->{try(OutputStream out=getContentResolver().openOutputStream(uri,"w")){
-                if(out==null)throw new IOException("Cannot create file.");out.write(bytes);out.flush();runOnUiThread(()->message("Exported "+pages.size()+"-page session. Originals unchanged."));
+                if(out==null)throw new IOException("Cannot create file.");out.write(bytes);out.flush();runOnUiThread(()->message("Exported. Originals unchanged."));
             }catch(Exception e){runOnUiThread(()->message("Export failed: "+e.getMessage()));}});
         }
     }
@@ -150,6 +153,63 @@ public class ScanActivity extends Activity {
         });
     }
     private static float distance(float[] p,int a,int b){return (float)Math.hypot(p[a*2]-p[b*2],p[a*2+1]-p[b*2+1]);}
+    private byte[] scanPdf(List<ScanPage> snapshot)throws IOException{
+        RasterPdf writer=new RasterPdf(snapshot.size());for(ScanPage page:snapshot){
+            float ratio=842f/Math.max(page.w,page.h);writer.page(page.jpeg,page.w,page.h,Math.max(1,Math.round(page.w*ratio)),Math.max(1,Math.round(page.h*ratio)));
+        }return writer.finish();
+    }
+    private void review(){
+        if(busy||pages.isEmpty())return;
+        String[] labels=new String[pages.size()];for(int i=0;i<labels.length;i++)labels[i]="Page "+(i+1);
+        new android.app.AlertDialog.Builder(this).setTitle("Review scan pages").setItems(labels,(d,index)->{
+            ScanPage page=pages.get(index);Bitmap image=BitmapFactory.decodeByteArray(page.jpeg,0,page.jpeg.length);
+            LinearLayout panel=new LinearLayout(this);panel.setOrientation(1);ImageView preview=new ImageView(this);preview.setImageBitmap(image);preview.setAdjustViewBounds(true);panel.addView(preview,new LinearLayout.LayoutParams(-1,450));
+            button(panel,"Move earlier",()->{if(index>0)Collections.swap(pages,index,index-1);message("Page order updated.");});
+            button(panel,"Move later",()->{if(index+1<pages.size())Collections.swap(pages,index,index+1);message("Page order updated.");});
+            android.app.AlertDialog dialog=new android.app.AlertDialog.Builder(this).setTitle("Page "+(index+1)).setView(panel).setPositiveButton("Done",null).create();
+            // Close after a move so the preview cannot refer to a stale index.
+            for(int i=1;i<panel.getChildCount();i++){View child=panel.getChildAt(i);final int offset=i==1?-1:1;child.setOnClickListener(v->{if(index+offset>=0&&index+offset<pages.size())Collections.swap(pages,index,index+offset);dialog.dismiss();message("Page order updated.");});}
+            dialog.setOnDismissListener(x->{if(image!=null)image.recycle();});dialog.show();
+        }).setNegativeButton("Close",null).show();
+    }
+    private File library()throws IOException{
+        File dir=new File(getFilesDir(),"scans");if(!dir.isDirectory()&&!dir.mkdirs())throw new IOException("Cannot open library.");return dir;
+    }
+    private void saveLibrary(){
+        if(busy||pages.isEmpty())return;List<ScanPage> snapshot=new ArrayList<>(pages);busy=true;controls();status.setText("Saving local copy…");
+        worker.execute(()->{
+            File temp=null;
+            try{
+                byte[] data=scanPdf(snapshot);File dir=library();File[] existing=dir.listFiles();long total=0;
+                if(existing!=null)for(File f:existing)total+=f.length();
+                if(total+data.length>128L*1024*1024)throw new IOException("Library limit: 128 MB. Delete older scans.");
+                File target=new File(dir,"Scan-"+System.currentTimeMillis()+"-"+UUID.randomUUID()+".pdf");
+                temp=File.createTempFile("scan-",".tmp",dir);try(FileOutputStream out=new FileOutputStream(temp)){out.write(data);out.getFD().sync();}
+                if(!temp.renameTo(target))throw new IOException("Could not save scan.");
+                runOnUiThread(()->message("Saved "+snapshot.size()+" pages in private local library."));
+            }catch(Exception e){runOnUiThread(()->message("Save failed: "+e.getMessage()));}
+            finally{if(temp!=null)temp.delete();}
+        });
+    }
+    private void openLibrary(){
+        if(busy)return;
+        try{
+            File[] files=library().listFiles((d,n)->n.endsWith(".pdf"));
+            if(files==null||files.length==0){message("No saved scans.");return;}
+            Arrays.sort(files,(a,b)->Long.compare(b.lastModified(),a.lastModified()));
+            String[] labels=new String[files.length];for(int i=0;i<files.length;i++)labels[i]=java.text.DateFormat.getDateTimeInstance().format(new Date(files[i].lastModified()))+" · "+android.text.format.Formatter.formatFileSize(this,files[i].length());
+            new android.app.AlertDialog.Builder(this).setTitle("Local scan library").setItems(labels,(d,index)->{
+                File file=files[index];new android.app.AlertDialog.Builder(this).setTitle(labels[index])
+                    .setNegativeButton("Close",null).setNeutralButton("Delete",(x,y)->new android.app.AlertDialog.Builder(this).setTitle("Delete saved scan?").setNegativeButton("Cancel",null).setPositiveButton("Delete",(a,b)->message(file.delete()?"Deleted.":"Delete failed.")).show())
+                    .setPositiveButton("Export",(x,y)->{
+                        busy=true;controls();worker.execute(()->{try(FileInputStream in=new FileInputStream(file)){
+                            byte[] data=Transport.read(in,RasterPdf.LIMIT);
+                            runOnUiThread(()->{if(isDestroyed())return;output=data;busy=false;controls();Intent i=new Intent(Intent.ACTION_CREATE_DOCUMENT);i.setType("application/pdf");i.addCategory(Intent.CATEGORY_OPENABLE);i.putExtra(Intent.EXTRA_TITLE,"Scan.pdf");startActivityForResult(i,SAVE);});
+                        }catch(Exception e){runOnUiThread(()->message("Cannot open scan: "+e.getMessage()));}});
+                    }).show();
+            }).setNegativeButton("Close",null).show();
+        }catch(Exception e){message(e.getMessage());}
+    }
     private void export(boolean pdf){
         if(busy||pages.isEmpty())return;busy=true;controls();List<ScanPage> snapshot=new ArrayList<>(pages);
         worker.execute(()->{
