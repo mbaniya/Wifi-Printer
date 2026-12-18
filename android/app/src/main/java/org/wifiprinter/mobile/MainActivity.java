@@ -18,7 +18,8 @@ public class MainActivity extends Activity {
     CheckBox rotate,economy;
     EditText nickname;
     TextView recent;
-    LinearLayout root, home, settings, jobs, preferences; TextView status,filename,history; ImageView preview;
+    LinearLayout root, home, settings, jobs, preferences, printerEditor, diagnostics;
+    final Map<String,Button> navigation=new LinkedHashMap<>(); TextView status,filename,history; ImageView preview;
     EditText host,port,path,user,password,copies,range; Spinner protocol,driver; CheckBox consent,remember,show,fit;
     byte[] input; String name="Test page"; boolean pdf; int pages=1, previewIndex=0; File source;
     final ExecutorService executor=Executors.newSingleThreadExecutor();
@@ -27,16 +28,16 @@ public class MainActivity extends Activity {
     @Override public void onCreate(Bundle b){super.onCreate(b);
         if(b!=null&&b.containsKey("capture"))capture=new File(new File(getCacheDir(),"camera"),b.getString("capture"));
         root=new LinearLayout(this);root.setOrientation(1);root.setPadding(20,20,20,20);
-        TextView title=new TextView(this);title.setText("WiFi Printer");title.setTextSize(26);root.addView(title);
-        LinearLayout tabs=new LinearLayout(this);root.addView(tabs);
+        TextView title=new TextView(this);title.setText("WiFi Printer");title.setTextSize(22);title.setTypeface(null,android.graphics.Typeface.BOLD);title.setTextColor(getColor(R.color.pastel_text));root.addView(title);
+        LinearLayout tabs=new LinearLayout(this);
         home=column();settings=column();jobs=column();preferences=column();
-        for(String t:new String[]{"Home","Printers","History","Settings"}){Button x=new Button(this);x.setText(t);tabs.addView(x,new LinearLayout.LayoutParams(0,-2,1));x.setOnClickListener(v->tab(t));}
-        ScrollView scroll=new ScrollView(this);LinearLayout content=column();content.addView(home);content.addView(settings);content.addView(jobs);content.addView(preferences);scroll.addView(content);root.addView(scroll,new LinearLayout.LayoutParams(-1,0,1));setContentView(root);
+        for(String t:new String[]{"Home","Printers","History","Settings"}){Button x=new Button(this);x.setText(t);x.setAllCaps(false);x.setTextSize(12);x.setPadding(0,0,0,0);navigation.put(t,x);tabs.addView(x,new LinearLayout.LayoutParams(0,-2,1));x.setOnClickListener(v->tab(t));}
+        ScrollView scroll=new ScrollView(this);LinearLayout content=column();content.addView(home);content.addView(settings);content.addView(jobs);content.addView(preferences);scroll.addView(content);root.addView(scroll,new LinearLayout.LayoutParams(-1,0,1));root.addView(tabs);setContentView(root);
         if(Build.VERSION.SDK_INT>=35)root.setOnApplyWindowInsetsListener((v,insets)->{
             Insets edges=insets.getInsets(WindowInsets.Type.systemBars()|WindowInsets.Type.displayCutout()|WindowInsets.Type.ime());
             v.setPadding(20+edges.left,20+edges.top,20+edges.right,20+edges.bottom);return insets;
         });
-        status=label(home,"Choose a document or configure a printer.");recent=label(home,getPreferences(0).getString("jobs","No recent jobs").split("\n\n")[0]);
+        status=label(home,"Choose a document or configure a printer.");status.setBackground(card(R.color.pastel_selected));status.setPadding(18,18,18,18);recent=label(home,getPreferences(0).getString("jobs","No recent jobs").split("\n\n")[0]);
         filename=label(home,name);
         button(home,"Extract text and searchable PDF",()->startActivity(new Intent(this,OCRActivity.class)));
         button(home,"Image conversion and compression",()->startActivity(new Intent(this,DocumentToolsActivity.class)));
@@ -64,24 +65,30 @@ public class MainActivity extends Activity {
         });
         button(home,"Print via configured printer",()->submit(true,false));label(preferences,"Advanced printing");button(preferences,"Android system printing fallback",this::systemPrint);
         label(preferences,"Documents are processed locally. Prefer encrypted IPPS; unencrypted connections require approval.");
-        button(settings,"Saved printers",()->chooseProfile(false));button(settings,"New printer",this::newPrinter);
+        label(settings,"Manage printers");button(settings,"Saved printers",()->chooseProfile(false));button(settings,"Add printer",this::newPrinter);
+        button(settings,"Edit selected printer",()->printerEditor.setVisibility(View.VISIBLE));
         button(settings,"Remove a saved printer",()->chooseProfile(true));
         button(settings,"Discover advertised printers",this::discover);
         button(settings,"Connect USB printer · OTG",()->pickDirect(true));
         button(settings,"Choose paired Bluetooth SPP printer",()->pickDirect(false));
-        nickname=field(settings,"Printer name","");
-        host=field(settings,"Local printer / router IP or hostname","");port=field(settings,"Port","631");port.setInputType(2);
-        path=field(settings,"Queue path / LPD queue","/ipp/print");protocol=spinner(settings,new String[]{"IPP","IPPS","RAW 9100","LPR / LPD","USB OTG","Bluetooth Classic SPP"});
-        driver=spinner(settings,new String[]{"Direct PDF","Brother raster (CUPS raw)","Brother raster (binary)","PCL 5 monochrome","PostScript","Choose driver","PWG Raster","Apple Raster (URF)"});driver.setSelection(5);
-        user=field(settings,"Printer username","");password=field(settings,"Printer password","");password.setInputType(129);
-        show=new CheckBox(this);show.setText("Show password");settings.addView(show);show.setOnCheckedChangeListener((v,c)->password.setInputType(c?145:129));
-        remember=new CheckBox(this);remember.setText("Remember password securely");settings.addView(remember);
-        consent=new CheckBox(this);consent.setText("Allow unencrypted connection on trusted Wi-Fi");settings.addView(consent);
-        button(settings,"Save settings",this::save);button(settings,"Check connection",()->submit(false,false));button(settings,"Find shared CUPS queues",()->submit(false,true));
-        button(settings,"Validate IPP settings",()->submit(false,false,true));
-        button(settings,"Probe encrypted IPPS",this::probeIPPS);
+        printerEditor=column();settings.addView(printerEditor);printerEditor.setVisibility(View.GONE);
+        nickname=field(printerEditor,"Printer name","");
+        host=field(printerEditor,"Local printer / router IP or hostname","");port=field(printerEditor,"Port","631");port.setInputType(2);
+        path=field(printerEditor,"Queue path / LPD queue","/ipp/print");protocol=spinner(printerEditor,new String[]{"IPP","IPPS","RAW 9100","LPR / LPD","USB OTG","Bluetooth Classic SPP"});
+        driver=spinner(printerEditor,new String[]{"Direct PDF","Brother raster (CUPS raw)","Brother raster (binary)","PCL 5 monochrome","PostScript","Choose driver","PWG Raster","Apple Raster (URF)"});driver.setSelection(5);
+        user=field(printerEditor,"Printer username","");password=field(printerEditor,"Printer password","");password.setInputType(129);
+        show=new CheckBox(this);show.setText("Show password");printerEditor.addView(show);show.setOnCheckedChangeListener((v,c)->password.setInputType(c?145:129));
+        remember=new CheckBox(this);remember.setText("Remember password securely");printerEditor.addView(remember);
+        consent=new CheckBox(this);consent.setText("Allow unencrypted connection on trusted Wi-Fi");printerEditor.addView(consent);
+        button(printerEditor,"Save settings",this::save);button(printerEditor,"Close editor",()->printerEditor.setVisibility(View.GONE));
+        button(settings,"Approve legacy connection / edit",()->printerEditor.setVisibility(View.VISIBLE));
+        button(settings,"Advanced diagnostics",()->diagnostics.setVisibility(diagnostics.getVisibility()==View.VISIBLE?View.GONE:View.VISIBLE));
+        diagnostics=column();settings.addView(diagnostics);diagnostics.setVisibility(View.GONE);
+        button(diagnostics,"Check connection",()->submit(false,false));button(diagnostics,"Find shared CUPS queues",()->submit(false,true));
+        button(diagnostics,"Validate IPP settings",()->submit(false,false,true));
+        button(diagnostics,"Probe encrypted IPPS",this::probeIPPS);
         button(settings,"Live print queue",this::liveQueue);
-        label(settings,"Choose a print language supported by the printer. USB and Bluetooth require a compatible raw printer. IPP offers duplex and colour with Direct PDF.");
+        label(printerEditor,"Choose a print language supported by the printer. USB and Bluetooth require a compatible raw printer. IPP offers duplex and colour with Direct PDF.");
         history=label(jobs,getPreferences(0).getString("jobs","No jobs"));button(jobs,"Clear history",()->{getPreferences(0).edit().remove("jobs").apply();history.setText("No jobs");recent.setText("No recent jobs");});
         label(jobs,"WiFi Printer 0.2.0 · build 5");
         restore();
@@ -121,8 +128,9 @@ public class MainActivity extends Activity {
     TextView label(LinearLayout l,String s){TextView v=new TextView(this);v.setText(s);v.setPadding(0,10,0,10);l.addView(v);return v;}
     EditText field(LinearLayout l,String hint,String value){EditText v=new EditText(this);v.setSingleLine(true);v.setHint(hint);v.setText(value);l.addView(v);return v;}
     Spinner spinner(LinearLayout l,String[] options){Spinner s=new Spinner(this);s.setAdapter(new ArrayAdapter<String>(this,android.R.layout.simple_spinner_dropdown_item,options));l.addView(s);return s;}
-    void button(LinearLayout l,String text,Runnable r){Button b=new Button(this);b.setText(text);l.addView(b);b.setOnClickListener(v->r.run());}
-    void tab(String t){if(show!=null)show.setChecked(false);home.setVisibility(t.equals("Home")?View.VISIBLE:View.GONE);settings.setVisibility(t.equals("Printers")?View.VISIBLE:View.GONE);jobs.setVisibility(t.equals("History")?View.VISIBLE:View.GONE);preferences.setVisibility(t.equals("Settings")?View.VISIBLE:View.GONE);}
+    android.graphics.drawable.GradientDrawable card(int color){android.graphics.drawable.GradientDrawable d=new android.graphics.drawable.GradientDrawable();d.setColor(getColor(color));d.setCornerRadius(14*getResources().getDisplayMetrics().density);return d;}
+    void button(LinearLayout l,String text,Runnable r){Button b=new Button(this);b.setText(text);b.setAllCaps(false);b.setTextSize(14);l.addView(b);b.setOnClickListener(v->r.run());}
+    void tab(String t){for(Map.Entry<String,Button> e:navigation.entrySet()){e.getValue().setBackgroundTintList(android.content.res.ColorStateList.valueOf(getColor(e.getKey().equals(t)?R.color.pastel_selected:R.color.pastel_surface)));}if(show!=null)show.setChecked(false);home.setVisibility(t.equals("Home")?View.VISIBLE:View.GONE);settings.setVisibility(t.equals("Printers")?View.VISIBLE:View.GONE);jobs.setVisibility(t.equals("History")?View.VISIBLE:View.GONE);preferences.setVisibility(t.equals("Settings")?View.VISIBLE:View.GONE);}
     String val(EditText t){return t.getText().toString().trim();}String endpoint(){return val(host)+"|"+val(port)+"|"+val(path)+"|"+protocol.getSelectedItemPosition()+"|"+val(user);}
     String active="";
     int lastProtocol=-1;
@@ -166,7 +174,7 @@ public class MainActivity extends Activity {
             }).show();
         }).setNegativeButton("Cancel",null).show();
     }
-    void newPrinter(){restore(UUID.randomUUID().toString());status.setText("Configure a new printer");}
+    void newPrinter(){restore(UUID.randomUUID().toString());printerEditor.setVisibility(View.VISIBLE);status.setText("Configure a new printer");}
     void save(){
         try{
             if(val(host).isEmpty())throw new IOException("Enter a printer address.");
@@ -182,7 +190,7 @@ public class MainActivity extends Activity {
               .putString(k+"host",val(host)).putString(k+"port",val(port)).putString(k+"path",val(path))
               .putString(k+"user",val(user)).putInt(k+"protocol",protocol.getSelectedItemPosition())
               .putInt(k+"driver",driver.getSelectedItemPosition()).putInt(k+"paper",paper.getSelectedItemPosition()).apply();
-            active=id;status.setText("Saved · "+val(nickname)+" "+val(host));toast("Saved locally");
+            active=id;status.setText("Saved · "+val(nickname)+" "+val(host));printerEditor.setVisibility(View.GONE);toast("Saved locally");
         }catch(Exception e){toast(e.getMessage());}
     }
     void clearLogin(){
