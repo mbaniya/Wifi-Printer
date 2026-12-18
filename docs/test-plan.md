@@ -29,3 +29,19 @@ Unit tests for codecs, drivers, transforms and models; mock IPP integration; UI 
 | T23 | NFR-06/07 | Build both platforms, inspect package names and versions | Correct names, artifacts, identifiers and version |
 ## Exit criteria
 All critical print safety/security tests pass, Android regression passes, both CI builds pass, no unresolved critical defects; physical compatibility results documented. Beta may list known noncritical limitations. Stable release requires signing and accessibility review. User-reported Android success is not a full test pass; iOS runaway printing is an open critical defect.
+
+## Extended preview acceptance tests (added 18 December 2026)
+All new physical and native UI acceptance cases remain not run until evidence is recorded. Portable codec and structural tests are not substitutes for physical or device tests.
+| ID | Scope | Procedure | Expected result |
+|---|---|---|---|
+| T24 | Live queue | Mock two distinct job groups, permission denied, malformed response; supported real queue | Correct job IDs/states; useful errors; no cross-queue cancellation |
+| T25 | Cancellation | Cancel selected pending job; deny cancellation; change endpoint before confirmation | Only requested job affected; no silent retry or cancellation guarantee for buffered pages |
+| T26 | Driver recommendation | Known legacy model, unknown generic raw queue, PCL XL only, explicit PCL5, PDF and PWG | Explicit choice; no guessed driver for unsupported format; existing profiles untouched |
+| T27 | TLS probe | Valid IPPS, certificate mismatch, authenticated-only server and HTTP-only router | Credential-free read-only probe; no profile mutation or plaintext fallback; failure is not proof of no TLS support |
+| T28 | Android PDF tools | Merge A/B; remove middle page; reorder; compress full single PDF; oversized or protected input | Correct page order/count; explicit image-only warning; originals retained; compression success only if smaller |
+| T29 | Android scanner | Skewed bright sheet; dark surface; low contrast; crossed corners; full image; camera/gallery; three pages | Review suggestion or manual fallback; valid corrected perspective; filters; PDF/JPEG readable |
+| T30 | iOS searchable PDF | Known printed words on photo and scanned PDF, rotated page, multiple pages, no readable text | Extractable aligned text; no visible overlay; correct appearance/page count; explicit failure for no text; original unchanged |
+| T31 | Storage | Cancel file picker/export; rotate/background/terminate; oversized file; disk full | No unintended output or print; clear status; clean temporary files; original preserved |
+| T32 | Cross-brand | Representative PCL5, PostScript, PDF, PWG/URF, legacy raw and alternate router firmware | Record exact model, transport, MIME and physical outcome; never certify brand as a whole |
+
+Android image-only PDF writer structural tests check page limits, object ordering and cross-reference offsets in CI. A real-image render, native UI tests, OCR selection alignment and physical print outcomes still require device evidence. Text-preserving Android PDF editing and Android OCR remain release gaps.
