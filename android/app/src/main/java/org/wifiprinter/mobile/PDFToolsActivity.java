@@ -19,7 +19,7 @@ public class PDFToolsActivity extends Activity {
     private final List<PageRef> pages=new ArrayList<>();
     private File work; private byte[] output; private int inputBytes;
     private TextView status, options;private LinearLayout list;private SeekBar resolution,quality;
-    private Button add,clear,build,compress,save;private boolean busy;
+    private Button add,clear,build,compress,save,preserve,compact;private boolean busy;
     private static final class Source{
         final File file;final String name;final int bytes,count;
         Source(File f,String n,int b,int c){file=f;name=n;bytes=b;count=c;}
@@ -34,7 +34,7 @@ public class PDFToolsActivity extends Activity {
         LinearLayout form=new LinearLayout(this);form.setOrientation(1);int pad=(int)(16*getResources().getDisplayMetrics().density);form.setPadding(pad,pad,pad,pad);
         ScrollView scroll=new ScrollView(this);scroll.addView(form);setContentView(scroll);
         TextView title=new TextView(this);title.setText("PDF tools");title.setTextSize(22);form.addView(title);
-        status=new TextView(this);status.setText("Add PDFs, select and reorder pages. Outputs are image-only: searchable text, links, forms and accessibility structure are lost. Originals stay unchanged.");form.addView(status);
+        status=new TextView(this);status.setText("Add PDFs, select and reorder pages. Choose Preserve text for page content, or image-only mode for stronger compression. Originals stay unchanged.");form.addView(status);
         add=button(form,"Add PDF",()->{Intent i=new Intent(Intent.ACTION_OPEN_DOCUMENT);i.setType("application/pdf");i.addCategory(Intent.CATEGORY_OPENABLE);startActivityForResult(i,PICK);});
         clear=button(form,"Clear selection",()->{pages.clear();for(Source s:sources)s.file.delete();sources.clear();inputBytes=0;output=null;reload();});
         list=new LinearLayout(this);list.setOrientation(1);form.addView(list);
@@ -47,6 +47,8 @@ public class PDFToolsActivity extends Activity {
             public void onStopTrackingTouch(SeekBar s){}
         };
         resolution.setOnSeekBarChangeListener(l);quality.setOnSeekBarChangeListener(l);labels();
+        preserve=button(form,"Create PDF · preserve text",()->preserve(false));
+        compact=button(form,"Try text-preserving compression",()->preserve(true));
         build=button(form,"Create selected pages (image-only)",()->confirm(false));
         compress=button(form,"Compress complete single PDF (image-only)",()->confirm(true));
         save=button(form,"Save new PDF",()->{if(output==null)return;Intent i=new Intent(Intent.ACTION_CREATE_DOCUMENT);i.setType("application/pdf");i.addCategory(Intent.CATEGORY_OPENABLE);i.putExtra(Intent.EXTRA_TITLE,"WiFi-Printer-document.pdf");startActivityForResult(i,SAVE);});
@@ -55,7 +57,7 @@ public class PDFToolsActivity extends Activity {
     private Button button(LinearLayout l,String label,Runnable action){Button b=new Button(this);b.setText(label);l.addView(b);b.setOnClickListener(v->action.run());return b;}
     private void labels(){options.setText("Resolution: "+(72+12*resolution.getProgress())+" dpi · JPEG: "+(30+quality.getProgress())+"%");}
     private boolean completeSingle(){if(sources.size()!=1||pages.size()!=sources.get(0).count)return false;for(int i=0;i<pages.size();i++)if(pages.get(i).index!=i)return false;return true;}
-    private void controls(){add.setEnabled(!busy);clear.setEnabled(!busy&&!sources.isEmpty());build.setEnabled(!busy&&!pages.isEmpty());compress.setEnabled(!busy&&completeSingle());save.setEnabled(!busy&&output!=null);resolution.setEnabled(!busy);quality.setEnabled(!busy);enable(list,!busy);}
+    private void controls(){add.setEnabled(!busy);clear.setEnabled(!busy&&!sources.isEmpty());build.setEnabled(!busy&&!pages.isEmpty());preserve.setEnabled(!busy&&!pages.isEmpty());compact.setEnabled(!busy&&completeSingle());compress.setEnabled(!busy&&completeSingle());save.setEnabled(!busy&&output!=null);resolution.setEnabled(!busy);quality.setEnabled(!busy);enable(list,!busy);}
     private void enable(android.view.View v,boolean value){v.setEnabled(value);if(v instanceof android.view.ViewGroup){android.view.ViewGroup g=(android.view.ViewGroup)v;for(int i=0;i<g.getChildCount();i++)enable(g.getChildAt(i),value);}}
     private void reload(){
         list.removeAllViews();for(int i=0;i<pages.size();i++){
@@ -96,6 +98,26 @@ public class PDFToolsActivity extends Activity {
                 if(stream==null)throw new IOException("Cannot open destination.");stream.write(bytes);stream.flush();runOnUiThread(()->report("Saved new PDF. Originals unchanged."));
             }catch(Exception e){runOnUiThread(()->report("Save failed: "+e.getMessage()));}});
         }else report("No output.");
+    }
+    private void preserve(boolean smaller){
+        if(busy||pages.isEmpty()||(smaller&&!completeSingle()))return;
+        new AlertDialog.Builder(this).setTitle("Preserve page content?")
+            .setMessage("Keeps searchable text and page drawing content. Annotations, links, signatures, forms and document accessibility structure are not retained. Compression savings are not guaranteed.")
+            .setNegativeButton("Cancel",null).setPositiveButton("Create",(d,w)->{
+                List<File> files=new ArrayList<>();List<Integer> indices=new ArrayList<>();
+                for(PageRef page:pages){files.add(page.source.file);indices.add(page.index);}
+                int original=inputBytes;busy=true;output=null;controls();status.setText("Copying PDF page content…");
+                worker.execute(()->{
+                    try{
+                        byte[] data=TextPdf.assemble(this,files,indices);
+                        runOnUiThread(()->{if(isDestroyed())return;
+                            if(smaller&&data.length>=original){report("No smaller text-preserving result. Original unchanged.");return;}
+                            output=data;report(indices.size()+" pages · "+size(data.length)+" · text extraction verified. Review appearance before export.");
+                        });
+                    }catch(Exception e){runOnUiThread(()->report("PDF copy failed: "+e.getMessage()));}
+                    catch(OutOfMemoryError e){runOnUiThread(()->report("Insufficient memory. Use fewer pages."));}
+                });
+            }).show();
     }
     private void confirm(boolean smaller){
         if(busy||pages.isEmpty())return;
