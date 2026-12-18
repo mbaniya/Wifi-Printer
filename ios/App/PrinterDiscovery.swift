@@ -12,10 +12,11 @@ struct DiscoveredPrinter: Identifiable {
 }
 final class PrinterDiscovery: NSObject, ObservableObject, NetServiceBrowserDelegate, NetServiceDelegate {
     @Published var results: [DiscoveredPrinter] = []
+    @Published var message = "Searching for advertised printers…"
     private var browsers: [NetServiceBrowser] = []
     private var services: [NetService] = []
     func start() {
-        stop(); results = []
+        stop(); results = []; message = "Searching for advertised printers…"
         for type in ["_ipp._tcp.","_ipps._tcp.","_printer._tcp.","_pdl-datastream._tcp."] {
             let b = NetServiceBrowser(); b.delegate = self; browsers.append(b); b.searchForServices(ofType:type,inDomain:"local.")
         }
@@ -24,7 +25,14 @@ final class PrinterDiscovery: NSObject, ObservableObject, NetServiceBrowserDeleg
     func netServiceBrowser(_ browser: NetServiceBrowser, didFind service: NetService, moreComing: Bool) {
         services.append(service); service.delegate = self; service.resolve(withTimeout:5)
     }
+    func netServiceBrowser(_ browser: NetServiceBrowser, didNotSearch errorDict: [String: NSNumber]) {
+        message = "Discovery unavailable. Check local network permission in iOS Settings, or use manual setup."
+    }
+    func netService(_ sender: NetService, didNotResolve errorDict: [String: NSNumber]) {
+        if results.isEmpty { message = "A service could not be resolved. Try again or use manual setup." }
+    }
     func netServiceDidResolveAddress(_ sender: NetService) {
+        guard services.contains(where: { $0 === sender }) else { return }
         guard let name = sender.hostName, sender.port > 0 else { return }
         let host = name.hasSuffix(".") ? String(name.dropLast()) : name
         let txt = sender.txtRecordData().map { NetService.dictionary(fromTXTRecord:$0) } ?? [:]
@@ -35,5 +43,6 @@ final class PrinterDiscovery: NSObject, ObservableObject, NetServiceBrowserDeleg
         let suggested = DriverCatalog.recommend(formats:formats.split(separator:",").map(String.init), model:model)
         let r = DiscoveredPrinter(name:sender.name,host:host,path:"/"+rp.drop(while:{$0 == "/"}),port:sender.port,secure:sender.type.contains("_ipps"),wire:raw ? "RAW 9100" : lpr ? "LPR / LPD" : "IPP / IPPS",suggestedDriver:suggested,advertisedFormats:formats)
         if !results.contains(where:{$0.id == r.id}) { results.append(r) }
+        message = "Found \(results.count) advertised services."
     }
 }
