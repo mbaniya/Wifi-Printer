@@ -35,7 +35,7 @@ jobs:
           java -ea -cp "$RUNNER_TEMP" org.wifiprinter.mobile.IppJobsTest
           javac -d "$RUNNER_TEMP" android/app/src/main/java/org/wifiprinter/mobile/RasterPdf.java tests/RasterPdfTest.java
           java -ea -cp "$RUNNER_TEMP" org.wifiprinter.mobile.RasterPdfTest
-      - run: gradle -p android :app:assembleDebug :app:assembleRelease :app:bundleRelease
+      - run: gradle -p android :app:assembleDebug :app:assembleRelease :app:bundleRelease :app:assembleDebugAndroidTest
       - uses: actions/upload-artifact@v4
         with:
           name: WiFi-Printer-Android-development
