@@ -21,6 +21,24 @@ final class IPPTests: XCTestCase {
         XCTAssertTrue(String(decoding:data, as:UTF8.self).contains("application/vnd.cups-raw"))
         XCTAssertFalse(String(decoding:data, as:UTF8.self).contains("pass"))
     }
+    func testBrotherBinaryAndCUPSRawRemainDistinct() throws {
+        // Synthetic bytes only: never submit this fixture to a physical printer.
+        let payload = Data([0x1b, 0x40, 0x0c, 0x00])
+        for format in [PrintFormat.octet, .raw] {
+            let c = PrinterConfiguration(host:"192.168.0.2",port:631,path:"/printers/BROTHER_TEST",
+                transport:.ipp,auth:.basic,username:"fixture",password:"fixture-secret",
+                allowPlain:true,fingerprint:"",format:format)
+            let request = try IPPCodec.request(c, operation:.printJob, requestID:91, document:payload)
+            let parsed = try IPPCodec.parse(request,expectedRequestID:91)
+            XCTAssertEqual(parsed.values("document-format"),[format.rawValue])
+            XCTAssertEqual(parsed.values("printer-uri"),["ipp://192.168.0.2:631/printers/BROTHER_TEST"])
+            XCTAssertEqual(request.suffix(payload.count),payload)
+            XCTAssertFalse(String(decoding:request,as:UTF8.self).contains("fixture-secret"))
+            let validation = try IPPCodec.request(c, operation:.validateJob, requestID:92)
+            XCTAssertEqual(validation.last,3)
+            XCTAssertEqual(try IPPCodec.parse(validation,expectedRequestID:92).values("document-format"),[format.rawValue])
+        }
+    }
     func testPDFJobOptions() throws {
         var c = PrinterConfiguration(host:"192.168.0.2",port:631,path:"/ipp/print",transport:.ipps,
             auth:.none,username:"",password:"",allowPlain:false,fingerprint:"",format:.pdf)
