@@ -76,6 +76,7 @@ public class MainActivity extends Activity {
         consent=new CheckBox(this);consent.setText("Allow unencrypted connection on trusted Wi-Fi");settings.addView(consent);
         button(settings,"Save settings",this::save);button(settings,"Check connection",()->submit(false,false));button(settings,"Find shared CUPS queues",()->submit(false,true));
         button(settings,"Validate IPP settings",()->submit(false,false,true));
+        button(settings,"Live print queue",this::liveQueue);
         label(settings,"Choose a print language supported by the printer. USB and Bluetooth require a compatible raw printer. IPP offers duplex and colour with Direct PDF.");
         history=label(jobs,getPreferences(0).getString("jobs","No jobs"));button(jobs,"Clear history",()->{getPreferences(0).edit().remove("jobs").apply();history.setText("No jobs");recent.setText("No recent jobs");});
         label(jobs,"WiFi Printer 0.2.0 · build 5");
@@ -345,6 +346,50 @@ public class MainActivity extends Activity {
             boolean ok=Brother.finish(handle);handle=0;if(!ok)throw new IOException("Cannot finish job");
             try(FileInputStream in=new FileInputStream(f)){return Transport.read(in,48*1024*1024);}
         }finally{if(handle!=0)Brother.cancel(handle);if(f!=null)f.delete();}
+    }
+    void liveQueue(){
+        if(busy)return;
+        try{
+            final String h=val(host),q=val(path),u=val(user),pw=password.getText().toString();
+            final int p=Integer.parseInt(val(port)),mode=protocol.getSelectedItemPosition();
+            final boolean allow=consent.isChecked(); final String target=endpoint(); final JobOptions opts=options();
+            if(mode>1)throw new IOException("Live queues require IPP or IPPS.");
+            if(h.isEmpty()||p<1||p>65535||!target.equals(credentialEndpoint))throw new IOException("Check printer address and login.");
+            if(mode==0&&!allow)throw new IOException("Approve this unencrypted connection first.");
+            busy=true;enable(root,false);status.setText("Reading print queue…");
+            executor.execute(()->{
+                try{
+                    List<IppJobs.Entry> entries=IppJobs.parse(Transport.ipp(h,p,q,mode==1,u,pw,"",null,10,allow,opts));
+                    runOnUiThread(()->{
+                        if(isDestroyed())return;
+                        done("Queue responded",false,"",0);
+                        String[] labels=entries.stream().map(IppJobs.Entry::label).toArray(String[]::new);
+                        AlertDialog.Builder dialog=new AlertDialog.Builder(this).setTitle("My active print jobs")
+                            .setNegativeButton("Close",null).setNeutralButton("Refresh",(d,w)->liveQueue());
+                        if(entries.isEmpty())dialog.setMessage("No active jobs returned. Some servers restrict queue access.");
+                        else dialog.setItems(labels,(d,w)->{
+                            IppJobs.Entry item=entries.get(w);
+                            if(!item.cancellable()){toast("This job cannot be canceled.");return;}
+                            new AlertDialog.Builder(this).setTitle("Cancel job #"+item.id+"?")
+                                .setMessage("Pages already buffered by the printer may still print.")
+                                .setNegativeButton("Keep job",null).setPositiveButton("Cancel job",(confirm,which)->{
+                                    if(busy||!target.equals(endpoint())||!target.equals(credentialEndpoint)
+                                       ||!pw.equals(password.getText().toString())||allow!=consent.isChecked()){
+                                        toast("Connection changed. Refresh the queue.");return;
+                                    }
+                                    busy=true;enable(root,false);status.setText("Requesting cancellation…");
+                                    executor.execute(()->{
+                                        try{Transport.ipp(h,p,q,mode==1,u,pw,"",null,8,allow,opts,item.id);
+                                            runOnUiThread(()->{if(!isDestroyed()){done("Cancellation accepted. Check printer.",false,"",0);liveQueue();}});
+                                        }catch(Exception e){runOnUiThread(()->{if(!isDestroyed())done("Cancellation failed · "+e.getMessage(),false,"",0);});}
+                                    });
+                                }).show();
+                        });
+                        dialog.show();
+                    });
+                }catch(Exception e){runOnUiThread(()->{if(!isDestroyed())done("Queue unavailable · "+e.getMessage(),false,"",0);});}
+            });
+        }catch(Exception e){toast(e.getMessage());}
     }
     void submit(boolean print,boolean queues){ submit(print,queues,false); }
     void submit(boolean print,boolean queues,boolean validate){
