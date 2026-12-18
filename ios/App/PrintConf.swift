@@ -103,6 +103,9 @@ struct PrintDesk: View {
                         Button("Refresh job status") { send(.getJobAttributes) }.disabled(busy)
                     }
                 }
+                #if !PRINT_SHARE
+                Section("Image tools") { NavigationLink("Convert or compress images") { ConversionDesk() } }
+                #endif
                 Section("Recent jobs") {
                     ForEach(history.prefix(3)) { r in
                         VStack(alignment:.leading) { Text(r.name); Text("\(r.pages) pages • \(r.status)").font(.caption) }
