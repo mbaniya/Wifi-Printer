@@ -88,7 +88,7 @@ public class ScanActivity extends Activity {
             finally{if(temp!=null)temp.delete();}
         });
     }
-    private static Bitmap decode(byte[] bytes)throws IOException{
+    static Bitmap decode(byte[] bytes)throws IOException{
         BitmapFactory.Options options=new BitmapFactory.Options();options.inJustDecodeBounds=true;BitmapFactory.decodeByteArray(bytes,0,bytes.length,options);
         if(options.outWidth<1||options.outHeight<1)throw new IOException("Invalid image.");
         options.inSampleSize=1;while(Math.max(options.outWidth,options.outHeight)/options.inSampleSize>3000)options.inSampleSize*=2;
