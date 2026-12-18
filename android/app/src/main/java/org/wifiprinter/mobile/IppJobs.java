@@ -13,27 +13,28 @@ final class IppJobs {
         String label(){return name+" · #"+id+" · "+status();}
     }
     static List<Entry> parse(byte[] response)throws IOException {
-        if(response.length<9||((response[0]&255)!=1&&(response[0]&255)!=2))throw new IOException("Invalid IPP response.");
+        Transport.Response decoded=Transport.Response.parse(response);
+        if(decoded.status>2)throw new IOException("IPP job query did not succeed.");
+        decoded.validateOperation(10,null);
         List<Entry> result=new ArrayList<>();
-        DataInputStream d=new DataInputStream(new ByteArrayInputStream(response,8,response.length-8));
-        int group=0,id=-1,state=-1;String name="",key="";boolean end=false;
-        while(d.available()>0){
-            int tag=d.readUnsignedByte();
-            if(tag<16){
-                if(group==2&&id>0)result.add(new Entry(id,state,name.isEmpty()?"Print job":name));
-                group=tag;id=-1;state=-1;name="";key="";
-                if(tag==3){end=true;break;}
-                continue;
+        for(Transport.Response.Group group:decoded.jobGroups()){
+            int id=group.unique("job-id",0x21,true).integer();
+            Transport.Response.Attribute state=group.unique("job-state",0x23,false);
+            String name="Print job";
+            for(Transport.Response.Attribute attr:group.attrs){
+                if(!attr.name.equals("job-name"))continue;
+                if(attr.tag==0x42&&!attr.text().isEmpty())name=attr.text();
+                // nameWithLanguage uses language/text subfields; decode only its text.
+                if(attr.tag==0x36){
+                    byte[] v=attr.value;
+                    int size=(v[0]&255)*256+(v[1]&255);
+                    String text=new String(v,4+size,v.length-4-size,StandardCharsets.UTF_8);
+                    if(!text.isEmpty())name=text;
+                }
+                break;
             }
-            int n=d.readUnsignedShort();byte[] nb=new byte[n];d.readFully(nb);if(n>0)key=new String(nb,StandardCharsets.UTF_8);
-            int v=d.readUnsignedShort();byte[] vb=new byte[v];d.readFully(vb);
-            if(group!=2)continue;
-            if(key.equals("job-id")&&tag==0x21&&v==4)id=new DataInputStream(new ByteArrayInputStream(vb)).readInt();
-            if(key.equals("job-state")&&tag==0x23&&v==4)state=new DataInputStream(new ByteArrayInputStream(vb)).readInt();
-            if(key.equals("job-name")&&v<=1024)name=new String(vb,StandardCharsets.UTF_8);
+            result.add(new Entry(id,state==null?-1:state.integer(),name));
         }
-        if(!end)throw new IOException("Incomplete IPP response.");
-        Set<Integer> ids=new HashSet<>();for(Entry e:result)if(!ids.add(e.id))throw new IOException("Ambiguous job IDs.");
         return result;
     }
 }

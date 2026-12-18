@@ -9,6 +9,9 @@ public class IppJobsTest {
     public static void main(String[] args)throws Exception{
         ByteArrayOutputStream b=new ByteArrayOutputStream();DataOutputStream d=new DataOutputStream(b);
         d.writeShort(0x0101);d.writeShort(0);d.writeInt(42);
+        d.writeByte(1);
+        attr(d,0x47,"attributes-charset","utf-8".getBytes(StandardCharsets.US_ASCII));
+        attr(d,0x48,"attributes-natural-language","en".getBytes(StandardCharsets.US_ASCII));
         for(int i=1;i<=2;i++){
             d.writeByte(2);attr(d,0x21,"job-id",new byte[]{0,0,0,(byte)i});
             attr(d,0x23,"job-state",new byte[]{0,0,0,(byte)(i==1?3:9)});

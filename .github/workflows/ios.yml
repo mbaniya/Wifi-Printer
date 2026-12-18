@@ -27,7 +27,7 @@ jobs:
       - run: swift test --package-path ios
   ios:
     runs-on: macos-26
-    timeout-minutes: 20
+    timeout-minutes: 35
     steps:
       - uses: actions/checkout@v4
       - run: bash tests/test-driver.sh
@@ -38,6 +38,7 @@ jobs:
           brew install xcodegen
           cd ios
           xcodegen generate
+          xcodebuild -project PrintConf.xcodeproj -scheme PrintConf -configuration Debug -destination 'generic/platform=iOS Simulator' -derivedDataPath simulator-build CODE_SIGNING_ALLOWED=NO build
           xcodebuild -project PrintConf.xcodeproj -scheme PrintConf -configuration Release -destination 'generic/platform=iOS' -derivedDataPath build CODE_SIGNING_ALLOWED=NO build
           mkdir Payload
           cp -R build/Build/Products/Release-iphoneos/PrintConf.app Payload/
@@ -45,6 +46,7 @@ jobs:
           python3 ../scripts/check-ipa.py Payload/PrintConf.app
           zip -qr WiFi-Printer-iOS-unsigned.ipa Payload
           shasum -a 256 WiFi-Printer-iOS-unsigned.ipa > WiFi-Printer-iOS-unsigned.ipa.sha256
+          shasum -a 256 -c WiFi-Printer-iOS-unsigned.ipa.sha256
       - uses: actions/upload-artifact@v4
         with:
           name: WiFi-Printer-iOS-unsigned
