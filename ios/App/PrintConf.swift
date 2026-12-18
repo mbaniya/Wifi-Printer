@@ -79,7 +79,7 @@ struct PrintDesk: View {
                     Button("Done",action:finish).disabled(busy)
                 }.padding(.horizontal)
             }
-            tabs
+            tabs.tint(PastelTheme.accent)
         }
     }
     private var tabs: some View {
@@ -187,10 +187,12 @@ struct PrintDesk: View {
                 }.ignoresSafeArea()
             }
             #endif
-            .confirmationDialog(confirmationTitle,
-                                isPresented:$confirm,titleVisibility:.visible) {
-                Button("Print") { send(.printJob) }
-                Button("Cancel",role:.cancel) {}
+            .sheet(isPresented: $confirm) {
+                PrintConfirmationSheet(printer: profileName.isEmpty ? host : profileName,
+                    document: document == nil ? "Test page" : filename, paper: sheet.paper.title,
+                    copies: copies, pages: selectedPages.count * copies,
+                    unencrypted: wire != "IPP / IPPS" || transport == .ipp,
+                    submit: { confirm = false; send(.printJob) }, cancel: { confirm = false })
             }
         }.tabItem { Label("Home", systemImage: "house") }.tag(0)
         NavigationStack {
