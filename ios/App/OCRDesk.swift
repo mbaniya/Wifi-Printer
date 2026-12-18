@@ -11,12 +11,14 @@ struct OCRDesk: View {
     @State private var importing = false
     @State private var busy = false
     @State private var text = ""
+    @State private var searchable: URL?
     @State private var status = "Choose one image or a PDF of up to 10 pages."
     var body: some View {
         Form {
             Section("Input") {
                 Button("Choose image or PDF") { importing = true }.disabled(busy)
                 Button("Recognize text offline") { recognize() }.disabled(busy || source == nil)
+                Button("Create searchable PDF") { createSearchable() }.disabled(busy || source == nil)
                 if busy { ProgressView() }
                 Text(status).font(.footnote)
             }
@@ -26,7 +28,8 @@ struct OCRDesk: View {
                     ShareLink(item: text) { Label("Export text", systemImage: "square.and.arrow.up") }
                 }
             }
-            Text("Recognition uses the device's supported languages. Review errors before using the text. This exports editable text, not a searchable PDF.").font(.caption)
+            if let searchable { Section("Searchable PDF") { ShareLink(item: searchable) { Label("Export searchable PDF", systemImage: "square.and.arrow.up") } } }
+            Text("Review recognized text. Searchable PDF export creates a visual copy with an OCR text layer; forms, links, vector detail and existing accessibility structure are not preserved. The original is unchanged.").font(.caption)
         }.navigationTitle("Extract text (OCR)")
         .fileImporter(isPresented: $importing, allowedContentTypes: [.image, .pdf]) { selection in
             do {
@@ -37,7 +40,7 @@ struct OCRDesk: View {
                 guard size > 0, size <= 32*1024*1024 else { throw PrintError.message("Choose a file under 32 MB.") }
                 let data = try Data(contentsOf: url)
                 guard data.count <= 32*1024*1024, !data.isEmpty else { throw PrintError.message("Invalid file size.") }
-                source = data; text = ""; status = "Ready."
+                source = data; text = ""; searchable = nil; status = "Ready."
             } catch { status = error.localizedDescription }
         }
     }
@@ -49,6 +52,20 @@ struct OCRDesk: View {
             do {
                 text = try await Task.detached(priority: .userInitiated) { try OCRDesk.extract(source) }.value
                 status = text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? "No text recognized." : "Recognition completed. Review the result."
+            } catch { status = error.localizedDescription }
+        }
+    }
+    private func createSearchable() {
+        guard let source, !busy else { return }
+        busy = true; searchable = nil; status = "Creating searchable copy…"
+        Task { @MainActor in
+            defer { busy = false }
+            do {
+                let result = try await Task.detached(priority: .userInitiated) { try SearchablePDF.create(source) }.value
+                let url = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString + "-searchable.pdf")
+                try result.data.write(to: url, options: [.atomic, .completeFileProtection])
+                searchable = url; text = result.text
+                status = "Searchable copy created. Review the extracted text and page appearance."
             } catch { status = error.localizedDescription }
         }
     }
