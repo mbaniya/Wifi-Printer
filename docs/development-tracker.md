@@ -66,3 +66,14 @@ Draft [PR #13](https://github.com/mbaniya/Wifi-Printer/pull/13), branch `develop
 | 06 | PR build workflows enabled | CI verification, hardware regression, stable signing and release |
 
 Android printing code unchanged; Android feature parity still required. iOS and Android preview workflows started: [iOS](https://github.com/mbaniya/Wifi-Printer/actions/runs/50298115930), [Android](https://github.com/mbaniya/Wifi-Printer/actions/runs/50298115988). No successful native build or test run claimed yet. No release or current install replaced. PR #12 is an earlier overlapping stability draft; review via integrated PR #13, not both merged independently.
+
+## Second implementation pass — PR #13
+Original integrated preview (3cbe4c8) passed both workflows: portable driver/raster and Swift tests, native iOS compilation and IPA packaging, Android options tests and APK/AAB compilation. No build errors were observed. No new physical printer or document-tool tests performed.
+
+Further changes on `development/integrated-preview` through `fb656db7f61655d5ff377305733933e081728f4e`:
+- Known Brother legacy models take precedence over advertised PDF on both platforms, with regression tests. Saved profiles are not automatically rewritten by this change.
+- iOS saved-printer list, explicit add/edit/delete, advanced diagnostics, Settings tab, AirPrint fallback, and PDF compression with opt-in image-only mode. Rewrites are best effort; the original remains unchanged, output must be smaller, and searchable text loss in image-only mode is disclosed.
+- Android four tabs, system-printing fallback in Settings, explicit print summary and single-sheet diagnostic jobs.
+- iOS sharing requests concrete provider representations, tries a data fallback and shows errors. Discovery shows resolution failures, refresh and manual setup. These are candidate fixes, not device-verified resolutions.
+
+Intermediate revision 044898c passed portable and Android jobs; native iOS queued at inspection. Latest revision CI: [iOS](https://github.com/mbaniya/Wifi-Printer/actions/runs/50299221254), [Android](https://github.com/mbaniya/Wifi-Printer/actions/runs/50299221412), pending at inspection. Keep PR #13 draft, preserve installed apps and public APK. Remaining: full native testing, printer queue on Android and device verification on iOS, secure IPPS capability check, Android document-tool parity, batch tools, OCR, scanner enhancements, storage/cleanup review and release gates.
