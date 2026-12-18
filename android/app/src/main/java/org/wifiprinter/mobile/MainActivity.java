@@ -38,6 +38,7 @@ public class MainActivity extends Activity {
         });
         status=label(home,"Choose a document or configure a printer.");recent=label(home,getPreferences(0).getString("jobs","No recent jobs").split("\n\n")[0]);
         filename=label(home,name);
+        button(home,"Extract text and searchable PDF",()->startActivity(new Intent(this,OCRActivity.class)));
         button(home,"Image conversion and compression",()->startActivity(new Intent(this,DocumentToolsActivity.class)));
         button(home,"PDF merge, extract, reorder and compress",()->startActivity(new Intent(this,PDFToolsActivity.class)));
         button(home,"Scan document with crop and filters",()->startActivity(new Intent(this,ScanActivity.class)));
