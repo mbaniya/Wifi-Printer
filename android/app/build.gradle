@@ -6,6 +6,7 @@ android {
         applicationId 'org.wifiprinter.mobile'
         minSdk 26
         targetSdk 35
+        testInstrumentationRunner 'androidx.test.runner.AndroidJUnitRunner'
         versionCode 5
         versionName '0.2.0-dev'
         externalNativeBuild { cmake { cppFlags '-std=c++17' } }
@@ -32,6 +33,8 @@ dependencies {
     implementation 'androidx.core:core:1.13.1'
     implementation 'com.tom-roush:pdfbox-android:2.0.27.0'
     implementation 'cz.adaptech.tesseract4android:tesseract4android:4.9.0'
+    androidTestImplementation 'androidx.test:runner:1.6.2'
+    androidTestImplementation 'androidx.test.ext:junit:1.2.1'
 }
 
 // Fetch a pinned English model at build time only; no runtime network is required.
