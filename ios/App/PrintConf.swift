@@ -79,7 +79,7 @@ struct PrintDesk: View {
                     Button("Done",action:finish).disabled(busy)
                 }.padding(.horizontal)
             }
-            tabs
+            tabs.tint(PastelTheme.accent)
         }
     }
     private var tabs: some View {
@@ -103,6 +103,13 @@ struct PrintDesk: View {
                         Button("Refresh job status") { send(.getJobAttributes) }.disabled(busy)
                     }
                 }
+                #if !PRINT_SHARE
+                Section("Document tools") {
+                    NavigationLink { ScanLibraryView() } label: { Label("Scan and saved documents", systemImage: "doc.viewfinder") }
+                    NavigationLink { ConversionDesk() } label: { Label("Convert or compress images", systemImage: "photo") }
+                    NavigationLink { PDFDesk() } label: { Label("Merge, extract and reorder PDFs", systemImage: "doc.on.doc") }
+                }
+                #endif
                 Section("Recent jobs") {
                     ForEach(history.prefix(3)) { r in
                         VStack(alignment:.leading) { Text(r.name); Text("\(r.pages) pages • \(r.status)").font(.caption) }
@@ -187,10 +194,12 @@ struct PrintDesk: View {
                 }.ignoresSafeArea()
             }
             #endif
-            .confirmationDialog(confirmationTitle,
-                                isPresented:$confirm,titleVisibility:.visible) {
-                Button(document == nil ? "Print 1 test page" : "Print \(selectedPages.count * copies) pages") { send(.printJob) }
-                Button("Cancel",role:.cancel) {}
+            .sheet(isPresented: $confirm) {
+                PrintConfirmationSheet(printer: profileName.isEmpty ? host : profileName,
+                    document: document == nil ? "Test page" : filename, paper: sheet.paper.title,
+                    copies: document == nil ? 1 : copies, pages: document == nil ? 1 : selectedPages.count * copies,
+                    unencrypted: wire != "IPP / IPPS" || transport == .ipp,
+                    submit: { confirm = false; send(.printJob) }, cancel: { confirm = false })
             }
         }.tabItem { Label("Home", systemImage: "house") }.tag(0)
         NavigationStack {
