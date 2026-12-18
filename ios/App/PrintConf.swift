@@ -109,12 +109,14 @@ struct PrintDesk: View {
                 }
                 #if !PRINT_SHARE
                 Section("Document tools") {
-                    NavigationLink { ScanLibraryView() } label: { Label("Scan and saved documents", systemImage: "doc.viewfinder") }
-                    NavigationLink { ConversionDesk() } label: { Label("Convert or compress images", systemImage: "photo") }
-                    NavigationLink { PDFDesk() } label: { Label("Merge, extract and reorder PDFs", systemImage: "doc.on.doc") }
-                    NavigationLink { PDFCompressionView() } label: { Label("Compress PDF", systemImage: "arrow.down.right.and.arrow.up.left") }
-                    NavigationLink { OCRDesk() } label: { Label("Extract text (OCR)", systemImage: "text.viewfinder") }
-                }
+                    LazyVGrid(columns: [GridItem(.adaptive(minimum: 132), spacing: 10)], spacing: 10) {
+                        NavigationLink { ScanLibraryView() } label: { PastelToolTile(title: "Scan & library", symbol: "doc.viewfinder", colour: PastelTheme.mint) }
+                        NavigationLink { ConversionDesk() } label: { PastelToolTile(title: "Image tools", symbol: "photo", colour: PastelTheme.blue) }
+                        NavigationLink { PDFDesk() } label: { PastelToolTile(title: "Merge & split PDF", symbol: "doc.on.doc", colour: PastelTheme.lavender) }
+                        NavigationLink { PDFCompressionView() } label: { PastelToolTile(title: "Compress PDF", symbol: "arrow.down.right.and.arrow.up.left", colour: PastelTheme.peach) }
+                        NavigationLink { OCRDesk() } label: { PastelToolTile(title: "Extract text & OCR", symbol: "text.viewfinder", colour: PastelTheme.pink) }
+                    }.buttonStyle(.plain)
+                }.listRowBackground(Color.clear)
                 #endif
                 Section("Recent jobs") {
                     ForEach(history.prefix(3)) { r in
@@ -165,7 +167,8 @@ struct PrintDesk: View {
                     }.buttonStyle(.borderedProminent).disabled(busy || selectedPages.isEmpty || host.isEmpty)
                 } footer: { Text("Rendered on this device. Direct PDF preserves colour. Raster drivers print in black and white.") }
             }
-            .navigationTitle("WiFi Printer").tint(PastelTheme.accent)
+            .scrollContentBackground(.hidden).background(PastelTheme.background)
+            .navigationTitle("WiFi Printer").navigationBarTitleDisplayMode(.inline).tint(PastelTheme.accent)
             .scrollDismissesKeyboard(.interactively)
             .onChange(of: photo) { _, item in
                 Task {
@@ -271,7 +274,7 @@ struct PrintDesk: View {
                         }
                     }.disabled(busy)
                 }
-            }.navigationTitle("Printers")
+            }.scrollContentBackground(.hidden).background(PastelTheme.background).navigationTitle("Printers").navigationBarTitleDisplayMode(.inline)
             .confirmationDialog("Remove saved printer?", isPresented: Binding(get: { deletingProfile != nil }, set: { if !$0 { deletingProfile = nil } }), presenting: deletingProfile) { p in
                 Button("Remove printer and password", role: .destructive) {
                     LocalStore.removePassword(p.id.uuidString)
@@ -322,7 +325,7 @@ struct PrintDesk: View {
                     let number = info?["CFBundleVersion"] as? String ?? ""
                     Text("WiFi Printer \(version) (\(number))")
                 }
-            }.navigationTitle("Jobs")
+            }.scrollContentBackground(.hidden).background(PastelTheme.background).navigationTitle("History").navigationBarTitleDisplayMode(.inline)
         }.tabItem { Label("History", systemImage: "clock") }.tag(2)
         NavigationStack {
             Form {
@@ -337,7 +340,7 @@ struct PrintDesk: View {
                 Section("About") {
                     Text("WiFi Printer · local printing and document tools")
                 }
-            }.navigationTitle("Settings")
+            }.scrollContentBackground(.hidden).background(PastelTheme.background).navigationTitle("Settings").navigationBarTitleDisplayMode(.inline)
         }.tabItem { Label("Settings", systemImage: "gearshape") }.tag(3)
         }.tint(PastelTheme.accent)
         .onAppear {
