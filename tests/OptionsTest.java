@@ -13,6 +13,8 @@ public class OptionsTest {
         assert JobOptions.suggest("application/vnd.hp-PCLXL","")==5;
         assert JobOptions.suggest("image/PWG-raster, image/urf","")==6;
         assert JobOptions.suggest("","Brother DCP-1510")==2;
+        assert JobOptions.suggest("application/pdf, application/octet-stream","Brother DCP-1510 series")==2;
+        assert JobOptions.suggest("application/pdf","Other printer")==0;
         assert new JobOptions(0,100,false,false,0,0).pixelHeight(false)==3408;
         System.out.println("Android job options passed");
     }
