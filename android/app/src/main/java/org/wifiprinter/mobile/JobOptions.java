@@ -42,11 +42,12 @@ final class JobOptions {
     static int suggest(String formats,String model){
         Set<String> available = new HashSet<>();
         for(String f:formats.toLowerCase(Locale.ROOT).split(",")) available.add(f.trim());
+        if(model.toLowerCase(Locale.ROOT).matches(".*brother.*dcp-151[028x].*")) return 2;
         if(available.contains("application/pdf")) return 0;
         if(available.contains("application/postscript")) return 4;
         if(available.contains("application/vnd.hp-pcl")) return 3;
         if(available.contains("image/pwg-raster")) return 6;
         if(available.contains("image/urf")) return 7;
-        return model.toLowerCase(Locale.ROOT).matches(".*brother.*dcp-151[028x].*")?2:5;
+        return 5;
     }
 }
