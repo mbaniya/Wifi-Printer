@@ -282,6 +282,9 @@ struct PrintDesk: View {
                 NavigationStack {
                     List {
                         Text("Advertised services only. For hidden USB queues, enter the router address and use Find shared CUPS queues.").font(.caption)
+                        Text(discovery.message).font(.footnote)
+                        Button("Refresh discovery") { discovery.start() }
+                        Button("Manual setup") { resetPrinter(); editingProfileID = nil; showEditor = true; showDiscovery = false }
                         ForEach(discovery.results) { result in
                             Button {
                                 resetPrinter()
