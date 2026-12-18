@@ -78,6 +78,7 @@ public class MainActivity extends Activity {
         consent=new CheckBox(this);consent.setText("Allow unencrypted connection on trusted Wi-Fi");settings.addView(consent);
         button(settings,"Save settings",this::save);button(settings,"Check connection",()->submit(false,false));button(settings,"Find shared CUPS queues",()->submit(false,true));
         button(settings,"Validate IPP settings",()->submit(false,false,true));
+        button(settings,"Probe encrypted IPPS",this::probeIPPS);
         button(settings,"Live print queue",this::liveQueue);
         label(settings,"Choose a print language supported by the printer. USB and Bluetooth require a compatible raw printer. IPP offers duplex and colour with Direct PDF.");
         history=label(jobs,getPreferences(0).getString("jobs","No jobs"));button(jobs,"Clear history",()->{getPreferences(0).edit().remove("jobs").apply();history.setText("No jobs");recent.setText("No recent jobs");});
@@ -349,6 +350,21 @@ public class MainActivity extends Activity {
             try(FileInputStream in=new FileInputStream(f)){return Transport.read(in,48*1024*1024);}
         }finally{if(handle!=0)Brother.cancel(handle);if(f!=null)f.delete();}
     }
+    void probeIPPS(){
+        if(busy)return;
+        try{
+            final String h=val(host),q=val(path);final int p=Integer.parseInt(val(port));
+            if(protocol.getSelectedItemPosition()!=0||h.isEmpty()||p<1||p>65535)throw new IOException("Select an IPP printer first.");
+            final JobOptions opts=options();busy=true;enable(root,false);status.setText("Checking encrypted IPPS…");
+            executor.execute(()->{
+                try{
+                    // Anonymous read-only request over system-verified TLS. Do not change settings.
+                    Transport.ipp(h,p,q,true,"","","",null,11,false,opts);
+                    runOnUiThread(()->{if(!isDestroyed())done("Encrypted queue responded. Select IPPS in printer setup if appropriate.",false,"",0);});
+                }catch(Exception e){runOnUiThread(()->{if(!isDestroyed())done("Encrypted probe unsuccessful · "+e.getMessage(),false,"",0);});}
+            });
+        }catch(Exception e){toast(e.getMessage());}
+    }
     void liveQueue(){
         if(busy)return;
         try{
@@ -498,7 +514,9 @@ public class MainActivity extends Activity {
             String queue=rp==null?(lastProtocol==3?"lp":"ipp/print"):new String(rp,java.nio.charset.StandardCharsets.UTF_8).replaceFirst("^/+","");
             path.setText(lastProtocol==3?queue:"/"+queue);
             byte[] pdl=s.getAttributes().get("pdl");
-            driver.setSelection(JobOptions.suggest(pdl==null?"":new String(pdl,java.nio.charset.StandardCharsets.UTF_8),s.getServiceName()));
+            int recommendation=JobOptions.suggest(pdl==null?"":new String(pdl,java.nio.charset.StandardCharsets.UTF_8),s.getServiceName());
+            driver.setSelection(5);
+            if(recommendation!=5)toast("Suggested language: "+driver.getItemAtPosition(recommendation)+". Confirm compatibility before selecting.");
             loading=false;clearLogin();status.setText("Selected · "+s.getServiceName());controls();
         }).setNegativeButton("Close",null).create();
         dialog.setOnDismissListener(d->stopDiscovery());dialog.show();
