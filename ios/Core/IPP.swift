@@ -96,6 +96,7 @@ public struct PrinterConfiguration: Sendable {
 
 public struct IPPAttribute: Equatable, Sendable {
     public let group: UInt8
+    public let groupIndex: Int
     public let tag: UInt8
     public let name: String
     public let value: Data
@@ -116,6 +117,14 @@ public struct IPPResponse: Sendable {
     public var statusCode: String { String(format: "0x%04X", status) }
     public func values(_ name: String) -> [String] {
         attributes.filter { $0.name == name }.map(\.text)
+    }
+    public var jobs: [RemotePrintJob] {
+        let grouped = Dictionary(grouping: attributes.filter { $0.group == 2 }, by: \.groupIndex)
+        return grouped.keys.sorted().compactMap { key in
+            guard let attrs = grouped[key], let id = attrs.first(where: { $0.name == "job-id" }).flatMap({ Int($0.text) }), id > 0 else { return nil }
+            let state = attrs.first(where: { $0.name == "job-state" }).flatMap { Int($0.text) }
+            return RemotePrintJob(id: id, name: attrs.first(where: { $0.name == "job-name" })?.text ?? "Job \(id)", state: state)
+        }
     }
     public var jobID: Int? { values("job-id").first.flatMap(Int.init) }
     public var jobState: String? {
@@ -146,10 +155,19 @@ public struct IPPResponse: Sendable {
         return lines.joined(separator: "\n")
     }
 }
+public struct RemotePrintJob: Identifiable, Sendable {
+    public let id: Int
+    public let name: String
+    public let state: Int?
+    public var canCancel: Bool { [3, 4, 5, 6].contains(state ?? -1) }
+    public var status: String { [3:"Pending",4:"Held",5:"Processing",6:"Stopped",7:"Canceled",8:"Aborted",9:"Completed"][state ?? -1] ?? "Unknown" }
+}
 public enum IPPOperation: UInt16, Sendable {
     case printJob = 0x0002
     case validateJob = 0x0004
+    case cancelJob = 0x0008
     case getJobAttributes = 0x0009
+    case getJobs = 0x000A
     case getPrinterAttributes = 0x000B
     case getPrinters = 0x4002
 }
@@ -179,7 +197,7 @@ public enum IPPCodec {
         try string(0x47, "attributes-charset", "utf-8")
         try string(0x48, "attributes-natural-language", "en")
         if operation != .getPrinters { try string(0x45, "printer-uri", uri) }
-        if operation == .getJobAttributes {
+        if operation == .getJobAttributes || operation == .cancelJob {
             guard let id = jobID, id > 0, id <= Int(Int32.max) else { throw PrintError.message("Invalid job ID.") }
             data += try attr(0x21, "job-id", u32(UInt32(id)))
         }
@@ -194,6 +212,13 @@ public enum IPPCodec {
                 if let color = config.colorMode { try string(0x44,"print-color-mode",color) }
                 if let media = config.media { try string(0x44,"media",media) }
             }
+        case .cancelJob: break
+        case .getJobs:
+            try string(0x44, "which-jobs", "not-completed")
+            data += try attr(0x22, "my-jobs", Data([1]))
+            try string(0x44, "requested-attributes", "job-id")
+            data += try attr(0x44, "", Data("job-name".utf8))
+            data += try attr(0x44, "", Data("job-state".utf8))
         case .getPrinterAttributes, .getJobAttributes, .getPrinters:
             try string(0x44, "requested-attributes", "all")
         }
@@ -212,6 +237,7 @@ public enum IPPCodec {
         guard expectedRequestID == id else { throw PrintError.message("Unexpected IPP response ID.") }
         var i = 8
         var group: UInt8 = 0
+        var groupIndex = 0
         var previous = ""
         var attributes: [IPPAttribute] = []
         func take16() throws -> Int {
@@ -222,14 +248,14 @@ public enum IPPCodec {
         while i < b.count {
             let tag = b[i]; i += 1
             if tag == 3 { return IPPResponse(status: status, requestID: id, attributes: attributes) }
-            if tag < 0x10 { group = tag; previous = ""; continue }
+            if tag < 0x10 { group = tag; groupIndex += 1; previous = ""; continue }
             let length = try take16()
             guard i+length <= b.count else { throw PrintError.message("Truncated IPP attribute name.") }
             if length > 0 { previous = String(decoding: b[i..<i+length], as: UTF8.self) }
             i += length
             let size = try take16()
             guard i+size <= b.count else { throw PrintError.message("Truncated IPP attribute value.") }
-            attributes.append(IPPAttribute(group: group, tag: tag, name: previous, value: Data(b[i..<i+size])))
+            attributes.append(IPPAttribute(group: group, groupIndex: groupIndex, tag: tag, name: previous, value: Data(b[i..<i+size])))
             i += size
         }
         throw PrintError.message("Missing IPP end-of-attributes marker.")
