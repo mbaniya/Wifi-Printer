@@ -45,6 +45,7 @@ public class MainActivity extends Activity {
         tool(first,"Image tools",R.color.pastel_blue,()->startActivity(new Intent(this,DocumentToolsActivity.class)));
         tool(second,"PDF tools",R.color.pastel_peach,()->startActivity(new Intent(this,PDFToolsActivity.class)));
         tool(second,"Extract text & OCR",R.color.pastel_selected,()->startActivity(new Intent(this,OCRActivity.class)));
+        button(home,"Batch image tools",()->startActivity(new Intent(this,BatchActivity.class)));
         label(home,"Print a document");
         button(home,"Capture document with camera",this::camera);
         button(home,"Choose PDF or photo",()->{Intent i=new Intent(Intent.ACTION_OPEN_DOCUMENT);i.setType("*/*");i.putExtra(Intent.EXTRA_MIME_TYPES,new String[]{"application/pdf","image/*"});i.addCategory(Intent.CATEGORY_OPENABLE);startActivityForResult(i,1);});
