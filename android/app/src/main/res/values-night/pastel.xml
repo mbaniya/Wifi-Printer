@@ -1,0 +1,11 @@
+<resources>
+    <color name="pastel_background">#191824</color><color name="pastel_surface">#29283A</color><color name="pastel_text">#F0EDF9</color><color name="pastel_accent">#B9AEFF</color><color name="pastel_selected">#403968</color>
+    <style name="WifiPrinterTheme" parent="android:style/Theme.Material.NoActionBar">
+        <item name="android:colorAccent">@color/pastel_accent</item>
+        <item name="android:windowBackground">@color/pastel_background</item>
+        <item name="android:colorButtonNormal">@color/pastel_surface</item>
+        <item name="android:fontFamily">sans</item>
+        <item name="android:statusBarColor">@color/pastel_background</item>
+        <item name="android:navigationBarColor">@color/pastel_background</item>
+    </style>
+</resources>
