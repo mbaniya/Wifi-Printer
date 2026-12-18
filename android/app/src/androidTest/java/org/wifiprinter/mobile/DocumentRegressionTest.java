@@ -19,6 +19,7 @@ import static org.junit.Assert.*;
 public class DocumentRegressionTest {
     private Context context(){return InstrumentationRegistry.getInstrumentation().getTargetContext();}
     @Test public void imageConversionAndBatchPdf()throws Exception{
+        PDFBoxResourceLoader.init(context());
         Bitmap image=Bitmap.createBitmap(1000,500,Bitmap.Config.ARGB_8888);
         byte[] raw;
         try{image.eraseColor(Color.WHITE);ByteArrayOutputStream source=new ByteArrayOutputStream();assertTrue(image.compress(Bitmap.CompressFormat.PNG,100,source));raw=source.toByteArray();}
