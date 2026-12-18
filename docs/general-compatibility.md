@@ -27,3 +27,6 @@ WiFi Printer targets local printing across old and modern printers, standalone n
 
 ## Expansion gates
 Add representative physical fixtures for HP-compatible PCL, PostScript, driverless PWG/URF, generic raw print server, alternate router firmware, and direct Android connections. Verify offline document processing independently. Do not publish supported-model claims solely from encoder unit tests or advertised capabilities.
+
+## Preview behavior added 18 December 2026
+Discovery presents a candidate print language but requires the user to select it explicitly for a new setup. A read-only IPPS probe uses system certificate validation and no credentials, on the selected queue/port, without editing the saved profile. Authentication-required responses and certificate failures do not prove that the server lacks TLS; use the appropriate verified IPPS endpoint and credentials in normal setup. HTTP consent and queue/format selection remain separate decisions.
