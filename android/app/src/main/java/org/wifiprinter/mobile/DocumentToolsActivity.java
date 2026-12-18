@@ -117,14 +117,15 @@ public class DocumentToolsActivity extends Activity {
             if(transformed!=image){image.recycle();image=transformed;}
             ByteArrayOutputStream out=new ByteArrayOutputStream();
             if(pdf){
-                try(PdfDocument doc=new PdfDocument()){
+                PdfDocument doc=new PdfDocument();
+                try{
                     PdfDocument.Page page=doc.startPage(new PdfDocument.PageInfo.Builder(595,842,1).create());
                     Canvas canvas=page.getCanvas();canvas.drawColor(Color.WHITE);
                     float scale=Math.min(595f/image.getWidth(),842f/image.getHeight());
                     float w=image.getWidth()*scale,h=image.getHeight()*scale;
                     canvas.drawBitmap(image,null,new RectF((595-w)/2,(842-h)/2,(595+w)/2,(842+h)/2),new Paint(Paint.FILTER_BITMAP_FLAG));
                     doc.finishPage(page);doc.writeTo(out);
-                }
+                }finally{doc.close();}
             }else{
                 Bitmap opaque=Bitmap.createBitmap(image.getWidth(),image.getHeight(),Bitmap.Config.ARGB_8888);
                 try{Canvas canvas=new Canvas(opaque);canvas.drawColor(Color.WHITE);canvas.drawBitmap(image,0,0,null);
