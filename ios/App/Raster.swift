@@ -50,7 +50,15 @@ enum Raster {
         let pdf = openPDF(input)
         if let pdf { guard pdf.isUnlocked, pdf.allowsPrinting, (1...20).contains(pdf.numberOfPages) else { throw PrintError.message("PDF not printable.") } }
         let selected = pages ?? Array(1...(pdf?.numberOfPages ?? 1))
+        guard input != nil || (selected == [1] && copies == 1) else { throw PrintError.message("Test page must be exactly one copy.") }
         guard !selected.isEmpty, selected.allSatisfy({ (1...(pdf?.numberOfPages ?? 1)).contains($0) }), (1...10).contains(copies), selected.count * copies <= 100 else { throw PrintError.message("Select 1–100 valid sheets.") }
+        var sourcePages: [Int: CGPDFPage] = [:]
+        if let pdf {
+            for n in selected {
+                guard let page = pdf.page(at:n) else { throw PrintError.message("Missing PDF page.") }
+                sourcePages[n] = page
+            }
+        }
         var photo: CGImage?
         if let input, pdf == nil {
             guard let source = CGImageSourceCreateWithData(input as CFData,nil),
@@ -65,7 +73,7 @@ enum Raster {
                 output.beginPage()
                 let ctx = output.cgContext
                 let target = sheet.target(rect,margin:14)
-                if let page = pdf?.page(at:n) {
+                if let page = sourcePages[n] {
                     ctx.saveGState(); ctx.translateBy(x:0,y:rect.height); ctx.scaleBy(x:1,y:-1)
                     let t = page.getDrawingTransform(.cropBox,rect:target,rotate:sheet.rotate ? 90 : 0,preserveAspectRatio:true)
                     ctx.clip(to:target)
@@ -91,6 +99,25 @@ enum Raster {
             }
         }
         guard result.count <= 48*1024*1024 else { throw PrintError.message("Job exceeds 48 MB.") }
+        // Reopen final printer-ready PDF; a renderer interruption must not create a partial job.
+        guard result.starts(with:Data("%PDF-".utf8)), let verified = openPDF(result),
+              verified.numberOfPages == selected.count*copies else { throw PrintError.message("Invalid output PDF page count.") }
+        for n in 1...verified.numberOfPages {
+            guard let page = verified.page(at:n) else { throw PrintError.message("Missing output PDF page.") }
+            let bounds = page.getBoxRect(.mediaBox)
+            guard abs(bounds.width - CGFloat(sheet.paper.width)) < 1, abs(bounds.height - CGFloat(sheet.paper.height)) < 1 else {
+                throw PrintError.message("Unexpected output PDF dimensions.")
+            }
+            if input == nil {
+                let w=sheet.paper.width, h=sheet.paper.height, r=CGRect(x:0,y:0,width:w,height:h)
+                guard let sample=CGContext(data:nil,width:w,height:h,bitsPerComponent:8,bytesPerRow:w,space:CGColorSpaceCreateDeviceGray(),bitmapInfo:CGImageAlphaInfo.none.rawValue) else {
+                    throw PrintError.message("Could not verify test page.")
+                }
+                sample.setFillColor(gray:1,alpha:1); sample.fill(r)
+                sample.concatenate(page.getDrawingTransform(.mediaBox,rect:r,rotate:0,preserveAspectRatio:true)); sample.drawPDFPage(page)
+                guard inkBounds(sample) != nil else { throw PrintError.message("Test page contains no visible ink.") }
+            }
+        }
         return result
     }
 
@@ -120,6 +147,8 @@ enum Raster {
     // A nil input creates a built-in alignment sheet. Never upload a document for conversion.
     static func render(_ input: Data?, dpi: Int, sheet: Sheet, economy: Bool, pages: [Int]? = nil, copies: Int = 1, language: String = "Brother raster") throws -> Data {
         if language == "Direct PDF" { return try directPDF(input, pages: pages, copies: copies, sheet: sheet) }
+        guard dpi == 300 || dpi == 600 else { throw PrintError.message("Unsupported raster resolution.") }
+        guard ["Brother raster", "PWG Raster", "Apple Raster (URF)", "PCL 5 monochrome", "PostScript"].contains(language) else { throw PrintError.message("Select a compatible printer language.") }
         var alternate = Data()
         let brother = language == "Brother raster"
         let pdf = openPDF(input)
@@ -149,13 +178,14 @@ enum Raster {
         let rect = CGRect(x:0, y:0, width:width, height:height)
         let target = sheet.target(rect,margin:CGFloat(dpi)/(gray ? 5 : 8))
         let all = pages ?? Array(1...(pdf?.numberOfPages ?? 1))
+        guard input != nil || (all == [1] && copies == 1) else { throw PrintError.message("Test page must be exactly one copy.") }
         guard !all.isEmpty, all.allSatisfy({ (1...(pdf?.numberOfPages ?? 1)).contains($0) }), (1...10).contains(copies), all.count * copies <= 100 else { throw PrintError.message("Select 1–100 valid sheets.") }
         for pageIndex in Array(repeating: all, count: copies).flatMap({$0}) {
             try Task.checkCancellation()
             try autoreleasepool {
                 guard let ctx = CGContext(data:nil, width:width, height:height, bitsPerComponent:8,
                                           bytesPerRow:width, space:CGColorSpaceCreateDeviceGray(),
-                                          bitmapInfo:CGImageAlphaInfo.none.rawValue), let memory = ctx.data else {
+                                          bitmapInfo:CGImageAlphaInfo.none.rawValue), ctx.bytesPerRow == width, let memory = ctx.data else {
                     throw PrintError.message("Not enough memory. Try 300 dpi.")
                 }
                 ctx.setFillColor(gray:1,alpha:1)
@@ -202,6 +232,7 @@ enum Raster {
                             .font:UIFont.systemFont(ofSize:CGFloat(size)), .foregroundColor:UIColor.black])
                     }
                 }
+                if input == nil && inkBounds(ctx) == nil { throw PrintError.message("Test page contains no visible ink.") }
                 let pixels = memory.assumingMemoryBound(to:UInt8.self)
                 if gray, let handle {
                     guard pc_job_gray(handle,pixels,width*height,Int32(width),Int32(height),Int32(dpi),Int32(sheet.paper.rawValue),language == "PWG Raster" ? 0 : 1,Int32(all.count*copies)) == 1 else { throw PrintError.message("Raster encoding failed.") }
@@ -231,11 +262,14 @@ enum Raster {
                 }
             }
         }
-        guard let handle else { return alternate }
+        guard let handle else {
+            try StandardRaster.validate(alternate,width:width,height:height,stride:stride,dpi:dpi,paper:sheet.paper,language:language,pages:all.count*copies)
+            return alternate
+        }
         closed = true
-        guard pc_job_finish(handle) == 1 else { throw PrintError.message("Failed to finish print stream.") }
+        guard pc_job_finish(handle) == 1 else { throw PrintError.message("Print stream did not pass completion and payload validation.") }
         let result = try Data(contentsOf:out)
-        guard result.count <= 48*1024*1024 else { throw PrintError.message("Job exceeds 48 MB.") }
+        guard !result.isEmpty, result.count <= 48*1024*1024 else { throw PrintError.message("Invalid raster job size.") }
         return result
     }
 }

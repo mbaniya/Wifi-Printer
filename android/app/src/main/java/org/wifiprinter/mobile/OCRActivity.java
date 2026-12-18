@@ -27,7 +27,7 @@ public class OCRActivity extends Activity {
     private byte[] input,pdfOutput;private TextView status;private EditText text;
     private Button pick,recognize,saveText,savePdf;private boolean busy,saveAsPdf;
     @Override public void onCreate(Bundle state){
-        super.onCreate(state);LinearLayout form=new LinearLayout(this);form.setOrientation(1);
+        super.onCreate(state);LinearLayout form=new LinearLayout(this);form.setOrientation(LinearLayout.VERTICAL);
         int pad=(int)(16*getResources().getDisplayMetrics().density);form.setPadding(pad,pad,pad,pad);
         ScrollView scroll=new ScrollView(this);scroll.addView(form);setContentView(scroll);
         TextView title=new TextView(this);title.setText("Offline OCR");title.setTextSize(22);form.addView(title);

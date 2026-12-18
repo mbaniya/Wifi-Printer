@@ -63,6 +63,9 @@ final class DirectPrinter {
     }
     static void send(Context context,boolean usb,String address,byte[] data)throws IOException{
         if(!usb){
+            if(Build.VERSION.SDK_INT>=31 && context.checkSelfPermission(android.Manifest.permission.BLUETOOTH_CONNECT)!=PackageManager.PERMISSION_GRANTED)
+                throw new IOException("Grant Nearby devices permission and select the paired printer again.");
+            try{
             BluetoothAdapter adapter=BluetoothAdapter.getDefaultAdapter();
             if(adapter==null)throw new IOException("Bluetooth unavailable.");
             BluetoothDevice device=adapter.getRemoteDevice(address);
@@ -70,6 +73,9 @@ final class DirectPrinter {
             try(BluetoothSocket socket=device.createRfcommSocketToServiceRecord(UUID.fromString("00001101-0000-1000-8000-00805f9b34fb"))){
                 socket.connect();
                 if(data!=null){OutputStream o=socket.getOutputStream();o.write(data);o.flush();}
+            }
+            }catch(SecurityException e){
+                throw new IOException("Bluetooth permission was revoked. Check the printer before retrying.",e);
             }
             return;
         }

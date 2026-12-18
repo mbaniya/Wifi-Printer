@@ -54,6 +54,11 @@ struct BatchImageDesk: View {
                 }
             }
         }.navigationTitle("Batch document tools").toolbar { EditButton().disabled(busy) }
+        .task {
+            await Task.detached(priority: .utility) {
+                BatchFiles.expire(in: FileManager.default.temporaryDirectory, before: Date().addingTimeInterval(-86400))
+            }.value
+        }
         .fileImporter(isPresented: $importing, allowedContentTypes: selectingPDF ? [.pdf] : [.image], allowsMultipleSelection: true) { result in
             do {
                 let urls = try result.get()
@@ -62,10 +67,7 @@ struct BatchImageDesk: View {
                 for url in urls {
                     let access = url.startAccessingSecurityScopedResource()
                     defer { if access { url.stopAccessingSecurityScopedResource() } }
-                    let count = try url.resourceValues(forKeys: [.fileSizeKey]).fileSize ?? 0
-                    guard count > 0, count <= 32*1024*1024-total else { throw PrintError.message("Combined input limit: 32 MB.") }
-                    let bytes = try Data(contentsOf: url)
-                    guard !bytes.isEmpty, bytes.count <= 32*1024*1024-total else { throw PrintError.message("Invalid file size.") }
+                    let bytes = try BatchFiles.read(url, used: total)
                     if selectingPDF {
                         guard bytes.starts(with: Data("%PDF-".utf8)) else { throw PrintError.message("Not a PDF.") }
                     } else {
@@ -107,6 +109,9 @@ struct BatchImageDesk: View {
                           let check = PDFDocument(data: data), check.pageCount == pdf.pageCount else { failed += 1; return }
                     for page in 0..<pdf.pageCount {
                         guard let original = pdf.page(at: page), let output = check.page(at: page),
+                              original.rotation == output.rotation,
+                              original.bounds(for: .mediaBox) == output.bounds(for: .mediaBox),
+                              original.bounds(for: .cropBox) == output.bounds(for: .cropBox),
                               original.string == output.string else { failed += 1; return }
                     }
                     guard data.count < item.data.count else { skipped += 1; return }

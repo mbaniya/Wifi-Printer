@@ -31,13 +31,13 @@ public class PDFToolsActivity extends Activity {
     @Override public void onCreate(Bundle state){
         super.onCreate(state);
         work=new File(getCacheDir(),"pdf-tools-"+UUID.randomUUID());work.mkdirs();
-        LinearLayout form=new LinearLayout(this);form.setOrientation(1);int pad=(int)(16*getResources().getDisplayMetrics().density);form.setPadding(pad,pad,pad,pad);
+        LinearLayout form=new LinearLayout(this);form.setOrientation(LinearLayout.VERTICAL);int pad=(int)(16*getResources().getDisplayMetrics().density);form.setPadding(pad,pad,pad,pad);
         ScrollView scroll=new ScrollView(this);scroll.addView(form);setContentView(scroll);
         TextView title=new TextView(this);title.setText("PDF tools");title.setTextSize(22);form.addView(title);
         status=new TextView(this);status.setText("Add PDFs, select and reorder pages. Choose Preserve text for page content, or image-only mode for stronger compression. Originals stay unchanged.");form.addView(status);
         add=button(form,"Add PDF",()->{Intent i=new Intent(Intent.ACTION_OPEN_DOCUMENT);i.setType("application/pdf");i.addCategory(Intent.CATEGORY_OPENABLE);startActivityForResult(i,PICK);});
         clear=button(form,"Clear selection",()->{pages.clear();for(Source s:sources)s.file.delete();sources.clear();inputBytes=0;output=null;reload();});
-        list=new LinearLayout(this);list.setOrientation(1);form.addView(list);
+        list=new LinearLayout(this);list.setOrientation(LinearLayout.VERTICAL);form.addView(list);
         options=new TextView(this);form.addView(options);
         resolution=new SeekBar(this);resolution.setMax(9);resolution.setProgress(6);form.addView(resolution);
         quality=new SeekBar(this);quality.setMax(60);quality.setProgress(35);form.addView(quality);

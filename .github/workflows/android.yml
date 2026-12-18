@@ -35,11 +35,18 @@ jobs:
           sudo apt-get update
           sudo apt-get install -y python3-fitz
           PYTHON=/usr/bin/python3 bash tests/test-ipp.sh --render-pdf
+      - name: Check PCL and PostScript framing
+        run: bash tests/test-standard-raster.sh
       - name: Test native artifact checks
         run: python3 tests/test-android-native.py
       - name: Android lint
-        run: gradle -p android :app:lintDebug
+        run: |
+          gradle -p android :app:lintDebug || {
+            cat android/app/build/reports/lint-results-debug.txt
+            exit 1
+          }
       - name: Capture resolved release dependencies
+        if: always()
         run: |
           set -eu
           mkdir -p android/app/build/qa

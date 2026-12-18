@@ -23,6 +23,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - run: bash tests/test-driver.sh
+      - run: bash tests/test-payload.sh
       - run: sudo apt-get update && sudo apt-get install -y libcups2-dev && python3 tests/test-gray.py
       - run: swift test --package-path ios
   ios:
@@ -31,6 +32,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - run: bash tests/test-driver.sh
+      - run: bash tests/test-payload.sh
       - run: swift test --package-path ios
       - name: Build for iPhone
         run: |

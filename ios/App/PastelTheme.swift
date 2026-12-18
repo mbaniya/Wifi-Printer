@@ -18,6 +18,8 @@ struct PrintConfirmationSheet: View {
     let copies: Int
     let pages: Int
     let unencrypted: Bool
+    let driver: String
+    let uncertainPreviousJob: Bool
     let submit: () -> Void
     let cancel: () -> Void
     var body: some View {
@@ -27,9 +29,14 @@ struct PrintConfirmationSheet: View {
                 LabeledContent("Printer", value: printer)
                 LabeledContent("Document", value: document)
                 LabeledContent("Paper", value: paper)
+                LabeledContent("Printer language", value: driver)
                 LabeledContent("Copies", value: String(copies))
                 LabeledContent("Total pages", value: String(pages))
             }.font(.subheadline).padding().background(.regularMaterial, in: RoundedRectangle(cornerRadius: 16))
+            if uncertainPreviousJob {
+                Label("Previous delivery was uncertain. Check the printer queue before sending again.", systemImage: "exclamationmark.triangle")
+                    .font(.footnote).foregroundStyle(.secondary)
+            }
             if unencrypted {
                 Label("This connection is unencrypted. Use only on a trusted local network.", systemImage: "lock.open")
                     .font(.footnote).foregroundStyle(.secondary)

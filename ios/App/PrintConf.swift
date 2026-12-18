@@ -37,6 +37,8 @@ struct PrintDesk: View {
     @AppStorage("preferredProfile") private var preferred = ""
     @State private var restored = false
     @State private var trackedRecord: UUID?
+    @State private var trackedQueue: PrinterQueueIdentity?
+    @State private var lastOutcomeUnknown = false
     @Environment(\.scenePhase) private var phase
     @State private var economy = false
     @State private var picking = false
@@ -103,8 +105,12 @@ struct PrintDesk: View {
                     if !detail.isEmpty {
                         Text(detail).font(.system(.caption,design:.monospaced)).textSelection(.enabled)
                     }
-                    if job != nil {
+                    if job != nil && trackedQueue == config().queueIdentity {
                         Button("Refresh job status") { send(.getJobAttributes) }.disabled(busy)
+                    }
+                    if lastOutcomeUnknown || history.first?.status.hasPrefix("Unknown outcome") == true {
+                        Text("Check your printer and its queue before sending another job. No automatic retry was attempted.").font(.caption)
+                        Button("Printer queue and controls") { tab = 1 }.disabled(busy)
                     }
                 }
                 #if !PRINT_SHARE
@@ -208,6 +214,8 @@ struct PrintDesk: View {
                     document: document == nil ? "Test page" : filename, paper: sheet.paper.title,
                     copies: document == nil ? 1 : copies, pages: document == nil ? 1 : selectedPages.count * copies,
                     unencrypted: wire != "IPP / IPPS" || transport == .ipp,
+                    driver: driver,
+                    uncertainPreviousJob: lastOutcomeUnknown || history.first?.status.contains("outcome unknown") == true || history.first?.status.hasPrefix("Unknown outcome") == true,
                     submit: { confirm = false; send(.printJob) }, cancel: { confirm = false })
             }
         }.tabItem { Label("Home", systemImage: "house") }.tag(0)
@@ -259,7 +267,7 @@ struct PrintDesk: View {
                         }
                         #if !PRINT_SHARE
                         if wire == "IPP / IPPS" && (credentialEndpoint.isEmpty || credentialEndpoint == endpoint) {
-                            NavigationLink("Live print queue") { LivePrinterQueue(config: config()) }
+                            NavigationLink("Live print queue") { LivePrinterQueue(config: config()).id(config().queueIdentity) }
                         }
                         #endif
                         DisclosureGroup("Advanced diagnostics", isExpanded: $showDiagnostics) {
@@ -318,8 +326,8 @@ struct PrintDesk: View {
                             } else { retry = record; picking = true }
                         }.buttonStyle(.borderless).disabled(busy)
                     }
-                }.onDelete { offsets in history.remove(atOffsets: offsets); LocalStore.write(history, "history") }
-                Button("Clear history", role: .destructive) { history = []; LocalStore.write(history, "history") }
+                }.onDelete { offsets in if !busy { history.remove(atOffsets: offsets); LocalStore.write(history, "history") } }
+                Button("Clear history", role: .destructive) { history = []; LocalStore.write(history, "history") }.disabled(busy)
                 Section("About") {
                     let info = Bundle.main.infoDictionary
                     let version = info?["CFBundleShortVersionString"] as? String ?? ""
@@ -347,6 +355,13 @@ struct PrintDesk: View {
         .onAppear {
             guard !restored else { return }
             restored = true
+            // A persisted in-flight submission surviving a restart is not safe to retry.
+            var repairedHistory = false
+            for i in history.indices where history[i].status == "Sending" {
+                history[i].status = "Unknown outcome • app closed during delivery"; repairedHistory = true
+            }
+            if repairedHistory { LocalStore.write(history,"history") }
+            lastOutcomeUnknown = history.first?.status.hasPrefix("Unknown outcome") == true || history.first?.status.contains("outcome unknown") == true
             if let sharedFile {
                 do { try accept(sharedFile,name:sharedName) }
                 catch { showError(error) }
@@ -364,6 +379,9 @@ struct PrintDesk: View {
             if credentialEndpoint != new {
                 password = ""; pin = ""; remembered = false; allowPlain = false; credentialEndpoint = new
             }
+        }
+        .onChange(of: config().queueIdentity) { _, current in
+            if trackedQueue != current { job = nil; trackedRecord = nil; trackedQueue = nil }
         }
         .onChange(of: tab) { _, _ in reveal = false }
     }
@@ -422,7 +440,7 @@ struct PrintDesk: View {
         preferred = ""; profileName = ""; host = ""; path = "/ipp/print"; port = "631"
         password = ""; username = ""; pin = ""; allowPlain = false; remembered = false
         driver = "Choose driver"; suggestedDriver = nil; wire = "IPP / IPPS"; transport = .ipps
-        auth = .none; format = .octet; job = nil; queueResults = []; reveal = false
+        auth = .none; format = .octet; job = nil; trackedQueue = nil; trackedRecord = nil; queueResults = []; reveal = false
         sides = "Default"; colour = "Default"; credentialEndpoint = endpoint
     }
     private func prepareTestPage() {
@@ -508,7 +526,7 @@ struct PrintDesk: View {
         transport = PrinterProtocol(rawValue:p.transport) ?? .ipps; auth = Authentication(rawValue:p.auth) ?? .none
         format = PrintFormat(rawValue:p.format) ?? .octet; driver = p.driver; username = p.username; pin = p.fingerprint
         let saved = LocalStore.password(p.id.uuidString); password = saved ?? ""; remembered = saved != nil; credentialEndpoint = endpoint
-        allowPlain = false; job = nil; status = "Printer selected"; failed = false
+        allowPlain = false; job = nil; trackedQueue = nil; trackedRecord = nil; status = "Printer selected"; failed = false
     }
     private func probeIPPS() {
         guard !busy, wire == "IPP / IPPS", transport == .ipp, credentialEndpoint.isEmpty || credentialEndpoint == endpoint else { return }
@@ -558,12 +576,18 @@ struct PrintDesk: View {
         }
     }
     #endif
-    private func record(_ state: String, name: String, pages: Int) {
+    @discardableResult private func record(_ state: String, name: String, pages: Int) -> UUID {
         let entry = PrintRecord(name:name,pages:pages,status:state,printer:profileName.isEmpty ? host : profileName,
                                 selection:selectedPages.sorted(),copies:copies,test:document == nil)
         trackedRecord = entry.id
         history.insert(entry,at:0)
         history = Array(history.prefix(100)); LocalStore.write(history,"history")
+        return entry.id
+    }
+    private func recordResult(_ state: String, id: UUID?, name: String, pages: Int) {
+        if let id, let index = history.firstIndex(where: { $0.id == id }) {
+            history[index].status = state; LocalStore.write(history,"history")
+        } else { record(state,name:name,pages:pages) }
     }
     private func showError(_ error: Error) {
         failed = true
@@ -573,9 +597,18 @@ struct PrintDesk: View {
 
     private func send(_ operation: IPPOperation) {
         guard !busy else { return }
-        if operation == .printJob || operation == .validateJob {
-            guard driver != "Choose driver" else { showError(PrintError.message("Select a compatible driver or use system AirPrint.")); return }
+        if operation == .cancelJob {
+            // Cancel only a freshly disambiguated, printer-scoped queue entry.
+            showError(PrintError.message("Use the Live print queue to cancel a verified job.")); return
         }
+        if operation == .getJobAttributes {
+            guard job != nil, trackedQueue == config().queueIdentity else { showError(PrintError.message("Printer configuration changed. Refresh the live queue.")); return }
+        }
+        if operation == .printJob || operation == .validateJob {
+            guard ["Direct PDF","Brother raster","PCL 5 monochrome","PostScript","PWG Raster","Apple Raster (URF)"].contains(driver) else { showError(PrintError.message("Select a compatible driver or use system AirPrint.")); return }
+            guard driver != "Brother raster" || format == .octet || format == .raw else { showError(PrintError.message("Brother raster requires CUPS raw or binary MIME. Verify your printer language.")); return }
+        }
+        if operation == .printJob && document == nil { selectedPages = [1]; copies = 1 }
         guard credentialEndpoint.isEmpty || credentialEndpoint == endpoint else { showError(PrintError.message("Clear or re-enter credentials for this endpoint.")); return }
         let formats: [String:PrintFormat] = ["Direct PDF":.pdf,"PostScript":.postscript,"PCL 5 monochrome":.pcl,"PWG Raster":.pwg,"Apple Raster (URF)":.urf]
         let selectedFormat = formats[driver] ?? format
@@ -590,14 +623,15 @@ struct PrintDesk: View {
         }
         let config = request
         let input = document, resolution = dpi, layout = sheet, save = economy
-        if operation == .printJob && document == nil { selectedPages = [1]; copies = 1 }
         let pages = selectedPages.sorted(), count = copies, mode = driver, connectionMode = wire
         let title = document == nil ? "Test page" : filename
         let total = pages.count * count
         busy = true; failed = false; detail = ""
-        status = operation == .printJob ? "Preparing pages…" : "Contacting printer…"
+        status = operation == .printJob ? "Preparing" : "Contacting printer…"
         Task { @MainActor in
             defer { busy = false }
+            var sending = false
+            var submissionID: UUID?
             do {
                 if connectionMode == "IPP / IPPS" { _ = try config.validated() }
                 else {
@@ -611,39 +645,60 @@ struct PrintDesk: View {
                 }
                 var stream: Data?
                 if operation == .printJob {
-                    job = nil
+                    job = nil; trackedQueue = nil; trackedRecord = nil
                     stream = try await Task.detached(priority:.userInitiated) {
                         try Raster.render(input,dpi:resolution,sheet:layout,economy:save,pages:pages,copies:count,language:mode)
                     }.value
-                    status = "Sending print job…"
+                    guard let stream, !stream.isEmpty else { throw PrintError.message("Empty printer-ready payload.") }
+                    guard config.queueIdentity == self.config().queueIdentity else { throw PrintError.message("Printer configuration changed. Confirm printer again.") }
+                    status = "Sending"; sending = true
+                    submissionID = record(status,name:title,pages:total)
                 }
                 if connectionMode != "IPP / IPPS", let stream {
                     try await Task.detached {
                         try SocketPrint.submit(host:config.host,port:config.port,queue:config.path,lpr:connectionMode == "LPR / LPD",data:stream)
                     }.value
-                    status = "Sent • check printer"; record(status,name:title,pages:total); return
+                    if connectionMode == "LPR / LPD" {
+                        status = "Accepted • LPD acknowledged job"; lastOutcomeUnknown = false
+                    } else {
+                        // RAW socket completion only confirms local transport processing.
+                        status = "Unknown outcome • RAW has no job acknowledgement"; lastOutcomeUnknown = true
+                        detail = "Check the physical printer or its queue before sending another job."
+                    }
+                    recordResult(status,id:submissionID,name:title,pages:total); return
                 }
                 let response = try await IPPClient.send(config,operation:operation,jobID:job,document:stream)
                 detail = response.explanation
-                guard response.accepted else { failed = true; status = "Request rejected"; if operation == .printJob { record(status,name:title,pages:total) }; return }
+                guard response.accepted else { failed = true; status = "Failed • request rejected"; if operation == .printJob { lastOutcomeUnknown = false; recordResult(status,id:submissionID,name:title,pages:total) }; return }
                 switch operation {
                 case .getPrinterAttributes, .getPrinters:
                     status = "Queue responded"
                     suggestedDriver = DriverCatalog.recommend(formats:response.values("document-format-supported"),model:response.values("printer-make-and-model").first ?? "")
                 case .validateJob: status = "Settings accepted"
                 case .printJob:
-                    job = response.jobID
-                    status = "Job accepted • check the printer"
-                    record(status,name:title,pages:total)
+                    guard let id = response.jobID, id > 0 else { throw PrintError.message("Print response did not identify an accepted job.") }
+                    guard config.queueIdentity == self.config().queueIdentity else { throw PrintError.message("Printer configuration changed during submission.") }
+                    job = id; trackedQueue = config.queueIdentity; lastOutcomeUnknown = false
+                    status = "Accepted • check the printer"
+                    recordResult(status,id:submissionID,name:title,pages:total)
                 case .getJobs, .cancelJob:
                     status = "Queue operation accepted"
                 case .getJobAttributes:
-                    status = response.jobState ?? "Job queried"
+                    guard trackedQueue == config.queueIdentity, config.queueIdentity == self.config().queueIdentity else { throw PrintError.message("Printer configuration changed. Refresh the live queue.") }
+                    status = response.jobState ?? "Unknown outcome • job state not supplied"
                     if let i = history.firstIndex(where: { $0.id == trackedRecord }) {
                         history[i].status = status; LocalStore.write(history,"history")
                     }
                 }
-            } catch { showError(error); if operation == .printJob { record("Failed / outcome unknown",name:title,pages:total) } }
+            } catch {
+                if operation == .printJob {
+                    failed = true
+                    status = sending ? "Unknown outcome" : "Failed • job not sent"
+                    if sending { lastOutcomeUnknown = true }
+                    detail = error.localizedDescription + (sending ? "\nCheck the printer or live queue before retrying. No automatic retry was attempted." : "")
+                    recordResult(status,id:submissionID,name:title,pages:total)
+                } else { showError(error) }
+            }
         }
     }
 }

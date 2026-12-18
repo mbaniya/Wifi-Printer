@@ -24,7 +24,7 @@ public class ScanActivity extends Activity {
     }
     @Override public void onCreate(Bundle state){
         super.onCreate(state);
-        LinearLayout form=new LinearLayout(this);form.setOrientation(1);int p=(int)(16*getResources().getDisplayMetrics().density);form.setPadding(p,p,p,p);
+        LinearLayout form=new LinearLayout(this);form.setOrientation(LinearLayout.VERTICAL);int p=(int)(16*getResources().getDisplayMetrics().density);form.setPadding(p,p,p,p);
         ScrollView scroll=new ScrollView(this);scroll.addView(form);setContentView(scroll);
         TextView title=new TextView(this);title.setText("Document scanner");title.setTextSize(22);form.addView(title);
         status=new TextView(this);status.setText("Take a photo or choose one. Review the four corners before saving.");form.addView(status);
@@ -163,7 +163,7 @@ public class ScanActivity extends Activity {
         String[] labels=new String[pages.size()];for(int i=0;i<labels.length;i++)labels[i]="Page "+(i+1);
         new android.app.AlertDialog.Builder(this).setTitle("Review scan pages").setItems(labels,(d,index)->{
             ScanPage page=pages.get(index);Bitmap image=BitmapFactory.decodeByteArray(page.jpeg,0,page.jpeg.length);
-            LinearLayout panel=new LinearLayout(this);panel.setOrientation(1);ImageView preview=new ImageView(this);preview.setImageBitmap(image);preview.setAdjustViewBounds(true);panel.addView(preview,new LinearLayout.LayoutParams(-1,450));
+            LinearLayout panel=new LinearLayout(this);panel.setOrientation(LinearLayout.VERTICAL);ImageView preview=new ImageView(this);preview.setImageBitmap(image);preview.setAdjustViewBounds(true);panel.addView(preview,new LinearLayout.LayoutParams(-1,450));
             button(panel,"Move earlier",()->{if(index>0)Collections.swap(pages,index,index-1);message("Page order updated.");});
             button(panel,"Move later",()->{if(index+1<pages.size())Collections.swap(pages,index,index+1);message("Page order updated.");});
             android.app.AlertDialog dialog=new android.app.AlertDialog.Builder(this).setTitle("Page "+(index+1)).setView(panel).setPositiveButton("Done",null).create();

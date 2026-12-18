@@ -79,6 +79,8 @@ public struct PrinterConfiguration: Sendable {
         }
         return self
     }
+    /// Identity of a queue plus its access context. Never use this value in logs or UI.
+    public var queueIdentity: PrinterQueueIdentity { PrinterQueueIdentity(self) }
     public var normalizedFingerprint: String {
         fingerprint.lowercased().filter { !$0.isWhitespace && $0 != ":" }
     }
@@ -91,6 +93,34 @@ public struct PrinterConfiguration: Sendable {
         c.path = "/" + path.drop(while: { $0 == "/" })
         guard let url = c.url else { throw PrintError.message("Invalid printer address.") }
         return url
+    }
+}
+
+/// IPP job IDs are only unique within the issuing printer queue.
+public struct PrinterQueueIdentity: Hashable, Sendable, CustomStringConvertible, CustomDebugStringConvertible {
+    private let host: String
+    private let port: Int
+    private let path: String
+    private let transport: PrinterProtocol
+    private let auth: Authentication
+    private let principal: String
+    private let password: String
+    private let allowPlain: Bool
+    private let fingerprint: String
+
+    public var description: String { "Printer queue access context" }
+    public var debugDescription: String { description }
+
+    fileprivate init(_ config: PrinterConfiguration) {
+        host = config.host.lowercased()
+        port = config.port
+        path = "/" + config.path.drop(while: { $0 == "/" })
+        transport = config.transport
+        auth = config.auth
+        principal = config.username
+        password = config.password
+        allowPlain = config.allowPlain
+        fingerprint = config.normalizedFingerprint
     }
 }
 
@@ -118,12 +148,40 @@ public struct IPPResponse: Sendable {
     public func values(_ name: String) -> [String] {
         attributes.filter { $0.name == name }.map(\.text)
     }
-    public var jobs: [RemotePrintJob] {
+    /// Refuse the entire queue if its job identities are ambiguous, rather than silently
+    /// selecting one group (or allowing a duplicate ID in SwiftUI's ForEach).
+    public func queueJobs() throws -> [RemotePrintJob] {
+        guard accepted else { throw PrintError.message("Queue unavailable: IPP " + statusCode) }
         let grouped = Dictionary(grouping: attributes.filter { $0.group == 2 }, by: \.groupIndex)
-        return grouped.keys.sorted().compactMap { key in
-            guard let attrs = grouped[key], let id = attrs.first(where: { $0.name == "job-id" }).flatMap({ Int($0.text) }), id > 0 else { return nil }
-            let state = attrs.first(where: { $0.name == "job-state" }).flatMap { Int($0.text) }
-            return RemotePrintJob(id: id, name: attrs.first(where: { $0.name == "job-name" })?.text ?? "Job \(id)", state: state)
+        var seen = Set<Int>()
+        return try grouped.keys.sorted().map { key in
+            let attrs = grouped[key] ?? []
+            let ids = attrs.filter { $0.name == "job-id" }
+            guard ids.count == 1, ids[0].tag == 0x21, ids[0].value.count == 4,
+                  let id = Int(ids[0].text), id > 0 else {
+                throw PrintError.message("Ambiguous or missing job identifier. Cancellation is disabled; refresh the queue.")
+            }
+            guard seen.insert(id).inserted else {
+                throw PrintError.message("Duplicate job identifier. Cancellation is disabled; refresh the queue.")
+            }
+            func single(_ name: String, tags: [UInt8]) throws -> IPPAttribute? {
+                let found = attrs.filter { $0.name == name }
+                guard found.count <= 1 else {
+                    throw PrintError.message("Ambiguous job attributes. Cancellation is disabled; refresh the queue.")
+                }
+                guard let attr = found.first else { return nil }
+                if (0x10...0x1f).contains(attr.tag), attr.value.isEmpty { return nil } // IPP out-of-band value
+                guard tags.contains(attr.tag) else {
+                    throw PrintError.message("Invalid job attributes. Cancellation is disabled; refresh the queue.")
+                }
+                return attr
+            }
+            let state = try single("job-state", tags: [0x23]).flatMap { $0.value.count == 4 ? Int($0.text) : nil }
+            let name = try single("job-name", tags: [0x42, 0x36])?.text ?? "Job \(id)"
+            let uri = try single("job-uri", tags: [0x45])?.text
+            let uuid = try single("job-uuid", tags: [0x45])?.text
+            let created = try single("time-at-creation", tags: [0x21])?.text
+            return RemotePrintJob(id: id, name: name, state: state, uri: uri, uuid: uuid, created: created)
         }
     }
     public var jobID: Int? { values("job-id").first.flatMap(Int.init) }
@@ -155,12 +213,33 @@ public struct IPPResponse: Sendable {
         return lines.joined(separator: "\n")
     }
 }
-public struct RemotePrintJob: Identifiable, Sendable {
+public struct RemotePrintJob: Identifiable, Equatable, Sendable {
     public let id: Int
     public let name: String
     public let state: Int?
+    fileprivate let uri: String?
+    fileprivate let uuid: String?
+    fileprivate let created: String?
+    fileprivate func sameIdentity(as other: Self) -> Bool {
+        id == other.id && name == other.name && uri == other.uri && uuid == other.uuid && created == other.created
+    }
     public var canCancel: Bool { [3, 4, 5, 6].contains(state ?? -1) }
     public var status: String { [3:"Pending",4:"Held",5:"Processing",6:"Stopped",7:"Canceled",8:"Aborted",9:"Completed"][state ?? -1] ?? "Unknown" }
+}
+/// One successful queue response, bound to the exact access context used to fetch it.
+public struct PrinterQueueSnapshot: Sendable {
+    public let identity: PrinterQueueIdentity
+    public let jobs: [RemotePrintJob]
+
+    public init(_ response: IPPResponse, config: PrinterConfiguration) throws {
+        identity = config.queueIdentity
+        jobs = try response.queueJobs()
+    }
+
+    public func permitsCancellation(of selected: RemotePrintJob, config: PrinterConfiguration) -> Bool {
+        identity == config.queueIdentity && selected.canCancel &&
+            jobs.contains { $0.canCancel && $0.sameIdentity(as: selected) }
+    }
 }
 public enum IPPOperation: UInt16, Sendable {
     case printJob = 0x0002
@@ -206,8 +285,10 @@ public enum IPPCodec {
         case .printJob, .validateJob:
             try string(0x42, "job-name", String(jobName.prefix(120)))
             try string(0x49, "document-format", config.format.rawValue)
-            if config.format == .pdf, config.sides != nil || config.colorMode != nil || config.media != nil {
-                data.append(2)
+            // Copies are already expanded by the renderer. Override printer-side defaults once.
+            data.append(2)
+            data += try attr(0x21, "copies", u32(1))
+            if config.format == .pdf {
                 if let sides = config.sides { try string(0x44,"sides",sides) }
                 if let color = config.colorMode { try string(0x44,"print-color-mode",color) }
                 if let media = config.media { try string(0x44,"media",media) }
@@ -219,6 +300,9 @@ public enum IPPCodec {
             try string(0x44, "requested-attributes", "job-id")
             data += try attr(0x44, "", Data("job-name".utf8))
             data += try attr(0x44, "", Data("job-state".utf8))
+            data += try attr(0x44, "", Data("job-uri".utf8))
+            data += try attr(0x44, "", Data("job-uuid".utf8))
+            data += try attr(0x44, "", Data("time-at-creation".utf8))
         case .getPrinterAttributes, .getJobAttributes, .getPrinters:
             try string(0x44, "requested-attributes", "all")
         }
@@ -229,9 +313,12 @@ public enum IPPCodec {
         }
         return data
     }
-    public static func parse(_ data: Data, expectedRequestID: UInt32) throws -> IPPResponse {
+    /// Generic parser used for outgoing request fixtures as well as IPP responses.
+    public static func parse(_ data: Data, expectedRequestID: UInt32, responseOnly: Bool = false) throws -> IPPResponse {
         let b = [UInt8](data)
-        guard b.count >= 9, b[0] == 1 || b[0] == 2 else { throw PrintError.message("Invalid IPP response.") }
+        guard b.count >= 9, (b[0] == 1 && b[1] <= 1) || (b[0] == 2 && b[1] <= 2) else {
+            throw PrintError.message("Unsupported or invalid IPP protocol version.")
+        }
         let status = UInt16(b[2]) << 8 | UInt16(b[3])
         let id = b[4..<8].reduce(UInt32(0)) { ($0 << 8) | UInt32($1) }
         guard expectedRequestID == id else { throw PrintError.message("Unexpected IPP response ID.") }
@@ -247,11 +334,28 @@ public enum IPPCodec {
         }
         while i < b.count {
             let tag = b[i]; i += 1
-            if tag == 3 { return IPPResponse(status: status, requestID: id, attributes: attributes) }
-            if tag < 0x10 { group = tag; groupIndex += 1; previous = ""; continue }
+            if tag == 3 {
+                guard !responseOnly || (i == b.count && (group != 2 || attributes.last?.groupIndex == groupIndex)) else {
+                    throw PrintError.message("Unexpected trailing data or empty job group in IPP response.")
+                }
+                return IPPResponse(status: status, requestID: id, attributes: attributes)
+            }
+            if tag < 0x10 {
+                if responseOnly {
+                    // The first delimiter must be operation-attributes; do not accept a later second operation group.
+                    // A subsequent empty job group would make identity information unreliable.
+                    guard tag != 0, (groupIndex == 0 ? tag == 1 : tag != 1),
+                          group != 2 || attributes.last?.groupIndex == groupIndex else {
+                        throw PrintError.message("Invalid IPP attribute group.")
+                    }
+                }
+                group = tag; groupIndex += 1; previous = ""; continue
+            }
+            if responseOnly, groupIndex == 0 { throw PrintError.message("Missing IPP attribute group.") }
             let length = try take16()
             guard i+length <= b.count else { throw PrintError.message("Truncated IPP attribute name.") }
             if length > 0 { previous = String(decoding: b[i..<i+length], as: UTF8.self) }
+            if responseOnly, previous.isEmpty { throw PrintError.message("Unnamed IPP attribute.") }
             i += length
             let size = try take16()
             guard i+size <= b.count else { throw PrintError.message("Truncated IPP attribute value.") }
@@ -260,4 +364,47 @@ public enum IPPCodec {
         }
         throw PrintError.message("Missing IPP end-of-attributes marker.")
     }
+
+    /// Network responses (unlike outgoing Print-Job requests) cannot include document bytes
+    /// after the end-of-attributes marker. Do not report a malformed acknowledgement as success.
+    public static func parseResponse(_ data: Data, expectedRequestID: UInt32,
+                                     operation: IPPOperation, expectedJobID: Int? = nil) throws -> IPPResponse {
+        let response = try parse(data, expectedRequestID: expectedRequestID, responseOnly: true)
+        let op = response.attributes.filter { $0.groupIndex == 1 && $0.group == 1 }
+        guard op.count >= 2, op[0].name == "attributes-charset", op[0].tag == 0x47,
+              op[1].name == "attributes-natural-language", op[1].tag == 0x48,
+              !op[0].value.isEmpty, !op[1].value.isEmpty,
+              op.filter({ $0.name == "attributes-charset" }).count == 1,
+              op.filter({ $0.name == "attributes-natural-language" }).count == 1 else {
+            throw PrintError.message("Missing or malformed IPP operation attributes.")
+        }
+        guard response.status <= 0x0007 || (0x0300...0x05ff).contains(response.status) else {
+            throw PrintError.message("Unrecognized IPP response status.")
+        }
+        guard response.accepted else { return response }
+        if operation == .getJobs {
+            _ = try response.queueJobs()
+        }
+        if operation == .printJob || operation == .cancelJob || operation == .getJobAttributes {
+            let ids = response.attributes.filter { $0.name == "job-id" }
+            if !ids.isEmpty || operation != .cancelJob {
+                guard ids.count == 1, ids[0].group == 2, ids[0].tag == 0x21,
+                      ids[0].value.count == 4, let id = Int(ids[0].text), id > 0,
+                      expectedJobID == nil || id == expectedJobID else {
+                    throw PrintError.message("Missing, malformed, or mismatched IPP job acknowledgement.")
+                }
+            }
+        }
+        if operation == .printJob {
+            let states = response.attributes.filter { $0.group == 2 && $0.name == "job-state" }
+            let uris = response.attributes.filter { $0.group == 2 && $0.name == "job-uri" }
+            guard states.count == 1, states[0].tag == 0x23, states[0].value.count == 4,
+                  let state = Int(states[0].text), (3...9).contains(state),
+                  uris.count == 1, uris[0].tag == 0x45, !uris[0].value.isEmpty else {
+                throw PrintError.message("Incomplete Print-Job acknowledgement.")
+            }
+        }
+        return response
+    }
+
 }

@@ -12,14 +12,14 @@ import java.util.concurrent.*;
 import java.util.zip.*;
 
 public class BatchActivity extends Activity {
-    private static final int PICK=81,SAVE=82,INPUT_LIMIT=32*1024*1024,OUTPUT_LIMIT=48*1024*1024,COUNT=10;
+    private static final int PICK=81,SAVE=82,OUTPUT_LIMIT=BatchLimits.OUTPUT;
     private final ExecutorService worker=Executors.newSingleThreadExecutor();
     private List<byte[]> inputs=Collections.emptyList();
     private byte[] output;private String mime;private boolean busy,pdfInputs,pickingPdf;
     private TextView status;private Button choose,choosePdf,zip,pdf,pdfCompress,save;private SeekBar quality,dimension;
     @Override public void onCreate(Bundle state){
         super.onCreate(state);
-        LinearLayout form=new LinearLayout(this);form.setOrientation(1);int pad=(int)(16*getResources().getDisplayMetrics().density);form.setPadding(pad,pad,pad,pad);
+        LinearLayout form=new LinearLayout(this);form.setOrientation(LinearLayout.VERTICAL);int pad=(int)(16*getResources().getDisplayMetrics().density);form.setPadding(pad,pad,pad,pad);
         ScrollView scroll=new ScrollView(this);scroll.addView(form);setContentView(scroll);
         TextView title=new TextView(this);title.setText("Batch document tools");title.setTextSize(22);form.addView(title);
         status=new TextView(this);status.setText("Select up to 10 images or PDFs, totaling 32 MB. Originals stay unchanged.");form.addView(status);
@@ -46,14 +46,14 @@ public class BatchActivity extends Activity {
         super.onActivityResult(request,code,data);if(code!=RESULT_OK||data==null||busy)return;
         if(request==PICK){
             List<Uri> uris=new ArrayList<>();if(data.getClipData()!=null){for(int i=0;i<data.getClipData().getItemCount();i++)uris.add(data.getClipData().getItemAt(i).getUri());}else if(data.getData()!=null)uris.add(data.getData());
-            if(uris.isEmpty()||uris.size()>COUNT){report("Choose 1–10 files.");return;}
+            try{BatchLimits.checkCount(uris.size());}catch(IOException e){report(e.getMessage());return;}
             final boolean selectingPdf=pickingPdf;
             busy=true;inputs=Collections.emptyList();output=null;controls();status.setText("Opening files…");
             worker.execute(()->{try{
                 List<byte[]> selected=new ArrayList<>();int total=0;
-                for(Uri uri:uris){if(uri==null||total>=INPUT_LIMIT)throw new IOException("Input limit reached.");
+                for(Uri uri:uris){if(uri==null)throw new IOException("Missing input file.");
                     try(InputStream in=getContentResolver().openInputStream(uri)){
-                        if(in==null)throw new IOException("Cannot open image.");byte[] bytes=Transport.read(in,INPUT_LIMIT-total);
+                        if(in==null)throw new IOException("Cannot open image.");byte[] bytes=Transport.read(in,BatchLimits.remaining(total));
                         if(selectingPdf){
                             if(bytes.length<5||!new String(bytes,0,5,java.nio.charset.StandardCharsets.US_ASCII).equals("%PDF-"))throw new IOException("Not a PDF.");
                         }else{
@@ -64,7 +64,8 @@ public class BatchActivity extends Activity {
                     }
                 }
                 final int n=total;runOnUiThread(()->{if(isDestroyed())return;inputs=selected;pdfInputs=selectingPdf;report(selected.size()+(selectingPdf?" PDFs · ":" images · ")+size(n));});
-            }catch(Exception e){runOnUiThread(()->report("Input failed: "+e.getMessage()));}});
+            }catch(Exception e){runOnUiThread(()->report("Input failed: "+e.getMessage()));}
+            catch(OutOfMemoryError e){runOnUiThread(()->report("Not enough memory. Select fewer files."));}});
         }else if(request==SAVE&&data.getData()!=null&&output!=null){
             byte[] bytes=output;Uri uri=data.getData();busy=true;controls();worker.execute(()->{try(OutputStream out=getContentResolver().openOutputStream(uri,"w")){
                 if(out==null)throw new IOException("Cannot create destination.");out.write(bytes);out.flush();runOnUiThread(()->report("Saved. Originals unchanged."));
@@ -83,7 +84,7 @@ public class BatchActivity extends Activity {
             int kept=0,skipped=0,failed=0,total=0,before=0;
             try{
                 ByteArrayOutputStream bytes=new ByteArrayOutputStream();
-                try(ZipOutputStream zipOut=new ZipOutputStream(bytes)){
+                try(ZipOutputStream zipOut=new ZipOutputStream(BatchLimits.bounded(bytes,OUTPUT_LIMIT))){
                     for(int i=0;i<selected.size();i++){
                         if(Thread.currentThread().isInterrupted())throw new IOException("Canceled.");
                         byte[] source=selected.get(i);before+=source.length;File temp=null;byte[] compact;
@@ -119,12 +120,19 @@ public class BatchActivity extends Activity {
         busy=true;output=null;controls();status.setText("Processing locally…");
         worker.execute(()->{try{
             ByteArrayOutputStream bytes=new ByteArrayOutputStream();RasterPdf writer=makePdf?new RasterPdf(selected.size()):null;
-            int original=0,converted=0,notSmaller=0;
-            try(ZipOutputStream zipOut=makePdf?null:new ZipOutputStream(bytes)){
+            int original=0,converted=0,notSmaller=0,failed=0;
+            try(ZipOutputStream zipOut=makePdf?null:new ZipOutputStream(BatchLimits.bounded(bytes,OUTPUT_LIMIT))){
                 for(int i=0;i<selected.size();i++){
                     if(Thread.currentThread().isInterrupted())throw new IOException("Canceled.");
-                    byte[] source=selected.get(i),jpg=DocumentToolsActivity.convert(source,max,q,false);
-                    original+=source.length;if(jpg.length>OUTPUT_LIMIT-converted)throw new IOException("Output limit exceeded.");converted+=jpg.length;
+                    byte[] source=selected.get(i),jpg;
+                    original+=source.length;
+                    try{jpg=DocumentToolsActivity.convert(source,max,q,false);}
+                    catch(IOException e){
+                        // Never omit pages from an assembled document. Independent ZIP entries may fail separately.
+                        if(makePdf)throw new IOException("Cannot convert page "+(i+1)+". No PDF created.",e);
+                        failed++;continue;
+                    }
+                    if(jpg.length>OUTPUT_LIMIT-converted)throw new IOException("Output limit exceeded.");converted+=jpg.length;
                     if(jpg.length>=source.length)notSmaller++;
                     if(makePdf){
                         BitmapFactory.Options b=new BitmapFactory.Options();b.inJustDecodeBounds=true;BitmapFactory.decodeByteArray(jpg,0,jpg.length,b);
@@ -134,7 +142,8 @@ public class BatchActivity extends Activity {
                 }
             }
             byte[] result=makePdf?writer.finish():bytes.toByteArray();if(result.length>OUTPUT_LIMIT)throw new IOException("Output exceeds 48 MB.");
-            final int before=original,larger=notSmaller;runOnUiThread(()->{if(isDestroyed())return;output=result;mime=makePdf?"application/pdf":"application/zip";report(selected.size()+" images · input "+size(before)+" · output "+size(result.length)+(!makePdf&&larger>0?" · "+larger+" JPEG(s) not smaller.":"")+". Ready to save.");});
+            if(failed==selected.size())throw new IOException("No images could be converted.");
+            final int before=original,larger=notSmaller,errors=failed;runOnUiThread(()->{if(isDestroyed())return;output=result;mime=makePdf?"application/pdf":"application/zip";report((selected.size()-errors)+" images · "+errors+" failed · input "+size(before)+" · output "+size(result.length)+(!makePdf&&larger>0?" · "+larger+" JPEG(s) not smaller.":"")+". Ready to save.");});
         }catch(Exception e){runOnUiThread(()->report("Batch failed: "+e.getMessage()));}catch(OutOfMemoryError e){runOnUiThread(()->report("Not enough memory. Select fewer images."));}});
     }
     @Override protected void onDestroy(){worker.shutdownNow();super.onDestroy();}
