@@ -3,6 +3,14 @@ on:
   push:
     branches: [main]
     paths: ['ios/**', 'tests/**', 'scripts/**', '.github/workflows/ios.yml']
+  pull_request:
+    branches: [main]
+    paths:
+      - 'ios/**'
+      - 'android/**'
+      - 'tests/**'
+      - 'scripts/**'
+      - '.github/workflows/**'
   workflow_dispatch:
 permissions:
   contents: read
