@@ -28,4 +28,43 @@ android {
     }
 }
 
-dependencies { implementation 'androidx.core:core:1.13.1' }
+dependencies {
+    implementation 'androidx.core:core:1.13.1'
+    implementation 'com.tom-roush:pdfbox-android:2.0.27.0'
+    implementation 'cz.adaptech.tesseract4android:tesseract4android:4.9.0'
+}
+
+// Fetch a pinned English model at build time only; no runtime network is required.
+def ocrAssets = layout.buildDirectory.dir('generated/ocr-assets')
+android.sourceSets.main.assets.srcDir(ocrAssets)
+tasks.register('prepareOcrModel') {
+    def model = ocrAssets.map { it.file('tessdata/eng.traineddata') }
+    outputs.file(model)
+    doLast {
+        File target = model.get().asFile
+        target.parentFile.mkdirs()
+        def expected = '7d4322bd2a7749724879683fc3912cb542f19906c83bcc1a52132556427170b2'
+        def sha = { File file -> java.security.MessageDigest.getInstance('SHA-256').digest(file.bytes).encodeHex().toString() }
+        if (target.exists() && sha(target) == expected) return
+        File tmp = new File(target.parentFile, 'eng.download')
+        try {
+            def conn = new URL('https://raw.githubusercontent.com/tesseract-ocr/tessdata_fast/4.1.0/eng.traineddata').openConnection()
+            conn.connectTimeout = 15000
+            conn.readTimeout = 30000
+            conn.inputStream.withCloseable { input ->
+                tmp.withOutputStream { output ->
+                    byte[] buffer = new byte[8192]; int n; long total = 0
+                    while ((n = input.read(buffer)) != -1) {
+                        total += n
+                        if (total > 8 * 1024 * 1024) throw new GradleException('OCR model exceeds size limit')
+                        output.write(buffer, 0, n)
+                    }
+                }
+            }
+            if (sha(tmp) != expected) throw new GradleException('OCR model SHA-256 mismatch')
+            java.nio.file.Files.move(tmp.toPath(), target.toPath(), java.nio.file.StandardCopyOption.REPLACE_EXISTING)
+        } finally { tmp.delete() }
+    }
+}
+tasks.named('preBuild').configure { dependsOn 'prepareOcrModel' }
+
