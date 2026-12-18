@@ -18,6 +18,17 @@ import static org.junit.Assert.*;
 @RunWith(AndroidJUnit4.class)
 public class DocumentRegressionTest {
     private Context context(){return InstrumentationRegistry.getInstrumentation().getTargetContext();}
+    @Test public void imageConversionAndBatchPdf()throws Exception{
+        Bitmap image=Bitmap.createBitmap(1000,500,Bitmap.Config.ARGB_8888);
+        byte[] raw;
+        try{image.eraseColor(Color.WHITE);ByteArrayOutputStream source=new ByteArrayOutputStream();assertTrue(image.compress(Bitmap.CompressFormat.PNG,100,source));raw=source.toByteArray();}
+        finally{image.recycle();}
+        byte[] jpg=DocumentToolsActivity.convert(raw,400,60,false);
+        BitmapFactory.Options bounds=new BitmapFactory.Options();bounds.inJustDecodeBounds=true;BitmapFactory.decodeByteArray(jpg,0,jpg.length,bounds);
+        assertEquals(400,bounds.outWidth);assertEquals(200,bounds.outHeight);
+        RasterPdf batch=new RasterPdf(2);batch.page(jpg,400,200,400,200);batch.page(jpg,400,200,400,200);
+        try(PDDocument pdf=PDDocument.load(batch.finish())){assertEquals(2,pdf.getNumberOfPages());}
+    }
     @Test public void preserveTextAndOrder()throws Exception{
         Context c=context();PDFBoxResourceLoader.init(c);File source=File.createTempFile("fixture-",".pdf",c.getCacheDir());
         try{
