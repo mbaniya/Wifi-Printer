@@ -142,7 +142,7 @@ struct PrintDesk: View {
                                 }
                             }
                         }
-                        Button("Use test page instead") { document = nil; filename = ""; pdfPages = nil; selectedPages = [1] }
+                        Button("Use test page instead") { prepareTestPage() }
                     }
                     layoutControls
                 }.disabled(busy)
@@ -189,7 +189,7 @@ struct PrintDesk: View {
             #endif
             .confirmationDialog(confirmationTitle,
                                 isPresented:$confirm,titleVisibility:.visible) {
-                Button("Print") { send(.printJob) }
+                Button(document == nil ? "Print 1 test page" : "Print \(selectedPages.count * copies) pages") { send(.printJob) }
                 Button("Cancel",role:.cancel) {}
             }
         }.tabItem { Label("Home", systemImage: "house") }.tag(0)
@@ -224,7 +224,7 @@ struct PrintDesk: View {
                         Button("Use suggested driver: \(suggestedDriver)") { driver = suggestedDriver }
                     }
                     Button("Validate print settings") { send(.validateJob) }.disabled(wire != "IPP / IPPS")
-                    Button("Print test page") { document = nil; filename = ""; pdfPages = nil; selectedPages = [1]; tab = 0; confirm = true }
+                    Button("Prepare test page") { prepareTestPage(); tab = 0 }
                     Text(status)
                     if !detail.isEmpty { Text(detail).font(.caption).textSelection(.enabled) }
                 }.disabled(busy)
@@ -255,7 +255,7 @@ struct PrintDesk: View {
                         Button(record.test == true ? "Prepare another test" : "Choose file to reprint") {
                             tab = 0
                             if record.test == true {
-                                document = nil; filename = ""; pdfPages = nil; selectedPages = [1]; copies = record.copies ?? 1
+                                prepareTestPage()
                             } else { retry = record; picking = true }
                         }.buttonStyle(.borderless).disabled(busy)
                     }
@@ -304,7 +304,8 @@ struct PrintDesk: View {
                 Text("600 dpi").tag(600)
             }
         }
-        Stepper("Copies: \(copies)",value:$copies,in:1...10)
+        if document == nil { Text("Copies: 1 (test page)") }
+        else { Stepper("Copies: \(copies)",value:$copies,in:1...10) }
         Stepper("Scale: \(sheet.percent)%",value:$sheet.percent,in:25...100,step:5)
         Toggle("Rotate content 90°",isOn:$sheet.rotate)
         if driver == "Brother raster" { Toggle("Save toner",isOn:$economy) }
@@ -350,8 +351,11 @@ struct PrintDesk: View {
         auth = .none; format = .octet; job = nil; queueResults = []; reveal = false
         sides = "Default"; colour = "Default"; credentialEndpoint = endpoint
     }
+    private func prepareTestPage() {
+        document = nil; filename = ""; pdfPages = nil; selectedPages = [1]; copies = 1
+    }
     private var confirmationTitle: String {
-        guard document != nil else { return copies == 1 ? "Print one test sheet?" : "Print \(copies) test sheets?" }
+        guard document != nil else { return "Print one test sheet?" }
         let count = selectedPages.count * copies
         return count == 1 ? "Print 1 page?" : "Print \(count) pages?"
     }
@@ -497,6 +501,7 @@ struct PrintDesk: View {
         }
         let config = request
         let input = document, resolution = dpi, layout = sheet, save = economy
+        if operation == .printJob && document == nil { selectedPages = [1]; copies = 1 }
         let pages = selectedPages.sorted(), count = copies, mode = driver, connectionMode = wire
         let title = document == nil ? "Test page" : filename
         let total = pages.count * count
