@@ -15,6 +15,11 @@ public class OptionsTest {
         assert JobOptions.suggest("","Brother DCP-1510")==2;
         assert JobOptions.suggest("application/pdf, application/octet-stream","Brother DCP-1510 series")==2;
         assert JobOptions.suggest("application/pdf","Other printer")==0;
+        assert JobOptions.suggest("","BROTHER_DCP-1510_SERIES")==2;
+        assert JobOptions.suggest("application/octet-stream","Brother DCP-15100")==5;
+        assert JobOptions.suggest("application/vnd.hp-PCL","HP legacy laser")==3;
+        assert JobOptions.suggest("application/postscript","Generic PostScript server")==4;
+        assert JobOptions.suggest("application/octet-stream","Generic router")==5;
         assert new JobOptions(0,100,false,false,0,0).pixelHeight(false)==3408;
         System.out.println("Android job options passed");
     }
