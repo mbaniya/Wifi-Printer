@@ -94,7 +94,7 @@ public class MainActivity extends Activity {
         button(settings,"Live print queue",this::liveQueue);
         label(printerEditor,"Choose a print language supported by the printer. USB and Bluetooth require a compatible raw printer. IPP offers duplex and colour with Direct PDF.");
         history=label(jobs,getPreferences(0).getString("jobs","No jobs"));button(jobs,"Clear history",()->{getPreferences(0).edit().remove("jobs").apply();history.setText("No jobs");recent.setText("No recent jobs");});
-        label(jobs,"WiFi Printer 0.2.0 · build 5");
+        try{android.content.pm.PackageInfo info=getPackageManager().getPackageInfo(getPackageName(),0);label(jobs,"WiFi Printer "+info.versionName+" · build "+info.versionCode);}catch(android.content.pm.PackageManager.NameNotFoundException ignored){}
         restore();
         android.text.TextWatcher watcher=new android.text.TextWatcher(){public void beforeTextChanged(CharSequence s,int st,int c,int a){}public void onTextChanged(CharSequence s,int st,int before,int count){if(!loading&&!credentialEndpoint.equals(endpoint())){clearLogin();}}public void afterTextChanged(android.text.Editable e){}};
         for(EditText f:new EditText[]{host,port,path,user})f.addTextChangedListener(watcher);
