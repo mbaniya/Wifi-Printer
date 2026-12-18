@@ -95,7 +95,7 @@ public class DocumentToolsActivity extends Activity {
             catch(OutOfMemoryError e){report("Image is too large. Try a smaller image.");}
         });
     }
-    private static byte[] convert(byte[] bytes,int max,int quality,boolean pdf)throws Exception{
+    static byte[] convert(byte[] bytes,int max,int quality,boolean pdf)throws Exception{
         BitmapFactory.Options b=new BitmapFactory.Options();b.inJustDecodeBounds=true;
         BitmapFactory.decodeByteArray(bytes,0,bytes.length,b);
         if(b.outWidth<1||b.outHeight<1)throw new IOException("Invalid image.");
