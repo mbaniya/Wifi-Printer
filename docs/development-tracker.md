@@ -52,3 +52,17 @@ Acceptance: All critical gates pass; stable identities; both platform CI success
 - Use draft pull requests, CI, independent review and physical hardware evidence. Do not merge failing or unverified critical code. Never publish private credentials or user screenshots.
 - Report branch, commit/PR, tests passed/failed/not run, blockers and next action; do not count branch creation as implementation progress.
 - Existing [draft PR #12](https://github.com/mbaniya/Wifi-Printer/pull/12) is the first implementation change. Existing Android APK and installed iOS build remain untouched.
+
+## Integrated preview — 18 December 2026
+Draft [PR #13](https://github.com/mbaniya/Wifi-Printer/pull/13), branch `development/integrated-preview`, head `3cbe4c8fd765370c3c5f12a5a063d9396d3e8a98`. All six workstreams now have first source changes. Earlier status rows are historical; superseded by this update.
+
+| Workstream | Initial implementation | Remaining |
+|---|---|---|
+| 01 | iOS live Get-Jobs, explicit per-job Cancel-Job, grouped response parsing, safe test page and codec tests | Physical queue compatibility, secure negotiation, discovery/share, driver recommendation |
+| 02 | Lavender tint and custom confirmation sheet | Full Soft Pastel layout, simplified profile CRUD, notifications |
+| 03 | VisionKit scan + local PDF library with export/delete | Enhancement, richer library and formats |
+| 04 | Image-to-PDF and JPEG quality/dimension controls | Batch, PDF compression, async processing and temp-file cleanup review |
+| 05 | PDF merge/extraction/reorder | OCR and richer preview |
+| 06 | PR build workflows enabled | CI verification, hardware regression, stable signing and release |
+
+Android printing code unchanged; Android feature parity still required. iOS and Android preview workflows started: [iOS](https://github.com/mbaniya/Wifi-Printer/actions/runs/50298115930), [Android](https://github.com/mbaniya/Wifi-Printer/actions/runs/50298115988). No successful native build or test run claimed yet. No release or current install replaced. PR #12 is an earlier overlapping stability draft; review via integrated PR #13, not both merged independently.
