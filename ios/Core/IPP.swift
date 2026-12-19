@@ -181,7 +181,7 @@ public struct IPPResponse: Sendable {
             let uri = try single("job-uri", tags: [0x45])?.text
             let uuid = try single("job-uuid", tags: [0x45])?.text
             let created = try single("time-at-creation", tags: [0x21])?.text
-            return RemotePrintJob(id: id, name: name, state: state, uri: uri, uuid: uuid, created: created)
+            return RemotePrintJob(id: id, name: name, state: state, uri: uri, uuid: uuid, created: created, scope: nil)
         }
     }
     public var jobID: Int? { values("job-id").first.flatMap(Int.init) }
@@ -220,8 +220,13 @@ public struct RemotePrintJob: Identifiable, Equatable, Sendable {
     fileprivate let uri: String?
     fileprivate let uuid: String?
     fileprivate let created: String?
+    fileprivate let scope: PrinterQueueIdentity?
+    fileprivate func scoped(to identity: PrinterQueueIdentity) -> Self {
+        Self(id: id, name: name, state: state, uri: uri, uuid: uuid, created: created, scope: identity)
+    }
     fileprivate func sameIdentity(as other: Self) -> Bool {
-        id == other.id && name == other.name && uri == other.uri && uuid == other.uuid && created == other.created
+        scope != nil && scope == other.scope && id == other.id && name == other.name &&
+            uri == other.uri && uuid == other.uuid && created == other.created
     }
     public var canCancel: Bool { [3, 4, 5, 6].contains(state ?? -1) }
     public var status: String { [3:"Pending",4:"Held",5:"Processing",6:"Stopped",7:"Canceled",8:"Aborted",9:"Completed"][state ?? -1] ?? "Unknown" }
@@ -232,8 +237,9 @@ public struct PrinterQueueSnapshot: Sendable {
     public let jobs: [RemotePrintJob]
 
     public init(_ response: IPPResponse, config: PrinterConfiguration) throws {
-        identity = config.queueIdentity
-        jobs = try response.queueJobs()
+        let scope = config.queueIdentity
+        identity = scope
+        jobs = try response.queueJobs().map { $0.scoped(to: scope) }
     }
 
     public func permitsCancellation(of selected: RemotePrintJob, config: PrinterConfiguration) -> Bool {

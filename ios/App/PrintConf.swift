@@ -105,7 +105,7 @@ struct PrintDesk: View {
                     if !detail.isEmpty {
                         Text(detail).font(.system(.caption,design:.monospaced)).textSelection(.enabled)
                     }
-                    if job != nil && trackedQueue == config().queueIdentity {
+                    if job != nil && trackedQueue == self.config().queueIdentity {
                         Button("Refresh job status") { send(.getJobAttributes) }.disabled(busy)
                     }
                     if lastOutcomeUnknown || history.first?.status.hasPrefix("Unknown outcome") == true {
@@ -602,7 +602,7 @@ struct PrintDesk: View {
             showError(PrintError.message("Use the Live print queue to cancel a verified job.")); return
         }
         if operation == .getJobAttributes {
-            guard job != nil, trackedQueue == config().queueIdentity else { showError(PrintError.message("Printer configuration changed. Refresh the live queue.")); return }
+            guard job != nil, trackedQueue == self.config().queueIdentity else { showError(PrintError.message("Printer configuration changed. Refresh the live queue.")); return }
         }
         if operation == .printJob || operation == .validateJob {
             guard ["Direct PDF","Brother raster","PCL 5 monochrome","PostScript","PWG Raster","Apple Raster (URF)"].contains(driver) else { showError(PrintError.message("Select a compatible driver or use system AirPrint.")); return }

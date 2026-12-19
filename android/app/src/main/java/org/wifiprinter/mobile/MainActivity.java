@@ -26,6 +26,8 @@ public class MainActivity extends Activity {
     boolean busy=false,loading=false; String credentialEndpoint="";
     static final PrintAttempt.Gate printGate=new PrintAttempt.Gate();
     PrintAttempt.Store printStore;
+    SharedPreferences printSafetyPrefs;
+    volatile String confirmedPrintTarget=""; // Local, noncredential destination details only.
     TextView printSafety;
     Button resolvePrint;
     final Handler safetyHandler=new Handler(Looper.getMainLooper());
@@ -33,10 +35,14 @@ public class MainActivity extends Activity {
     final List<NsdManager.DiscoveryListener> listeners=new ArrayList<>();
     @Override public void onCreate(Bundle b){super.onCreate(b);
         if(b!=null&&b.containsKey("capture"))capture=new File(new File(getCacheDir(),"camera"),b.getString("capture"));
-        SharedPreferences safety=getSharedPreferences("print-safety",MODE_PRIVATE);
+        SharedPreferences safety=getSharedPreferences("print-safety",MODE_PRIVATE);printSafetyPrefs=safety;
         printStore=new PrintAttempt.Store(){
             public boolean pending(){return safety.getBoolean("pending",false);}
-            public boolean setPending(boolean value){return safety.edit().putBoolean("pending",value).commit();}
+            public boolean setPending(boolean value){
+                SharedPreferences.Editor edit=safety.edit().putBoolean("pending",value);
+                if(value)edit.putString("printer",confirmedPrintTarget);else edit.remove("printer");
+                return edit.commit();
+            }
         };
         root=new LinearLayout(this);root.setOrientation(LinearLayout.VERTICAL);root.setPadding(20,20,20,20);
         TextView title=new TextView(this);title.setText("WiFi Printer");title.setTextSize(22);title.setTypeface(null,android.graphics.Typeface.BOLD);title.setTextColor(getColor(R.color.pastel_text));root.addView(title);
@@ -263,7 +269,10 @@ public class MainActivity extends Activity {
         PrintAttempt.State state=printGate.visible(printStore);
         printSafety.setVisibility(state==null?View.GONE:View.VISIBLE);
         resolvePrint.setVisibility(state==PrintAttempt.State.UNKNOWN?View.VISIBLE:View.GONE);
-        if(state!=null)printSafety.setText(PrintAttempt.describe(state));
+        if(state!=null){
+            String printer=printSafetyPrefs.getString("printer","");
+            printSafety.setText(PrintAttempt.describe(state)+(state==PrintAttempt.State.UNKNOWN&&!printer.isEmpty()?"\nEarlier job destination: "+printer:""));
+        }
     }
     boolean canStartPrint(){
         if(printGate.available(printStore))return true;
@@ -510,6 +519,7 @@ public class MainActivity extends Activity {
                     toast("Printer or document changed. Confirm again.");return;
                 }
                 if(print&&!printGate.begin(printStore)){canStartPrint();return;}
+                if(print)confirmedPrintTarget=(printerLabel.isEmpty()?"":printerLabel+" · ")+h+(mode<4?":"+p:"")+(mode<2||mode==3?" · "+q:"");
                 busy=true;enable(root,false);status.setText(print?PrintAttempt.describe(PrintAttempt.State.PREPARING):"Working…");refreshPrintSafety();
                 executor.execute(()->{
                     PrintAttempt.State outcome=PrintAttempt.State.FAILED;

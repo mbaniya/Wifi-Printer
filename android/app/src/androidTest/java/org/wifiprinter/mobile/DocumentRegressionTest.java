@@ -87,12 +87,6 @@ public class DocumentRegressionTest {
             for(int index=0;index<pages.length;index++){
                 ExpectedPage expected=pages[index];
                 String prefix="page "+(index+1);
-                PDFTextStripper reader=new PDFTextStripper();
-                reader.setStartPage(index+1);reader.setEndPage(index+1);
-                // Exact normalized text rejects a blank, wrong, duplicated or extra title.
-                // It cannot pass on indexOf(-1), or on an expected string on another page.
-                String actual=reader.getText(doc).replaceAll("\\s+"," ").trim();
-                assertEquals(prefix+" text",expected.title,actual);
                 PDPage page=doc.getPage(index);
                 verifyBox(prefix+" media box",page.getMediaBox(),0,0,expected.width,expected.height);
                 verifyBox(prefix+" crop box",page.getCropBox(),expected.cropX,expected.cropY,
@@ -104,6 +98,17 @@ public class DocumentRegressionTest {
                 boolean actualLandscape=actualRotated?page.getMediaBox().getHeight()>page.getMediaBox().getWidth()
                         :page.getMediaBox().getWidth()>page.getMediaBox().getHeight();
                 assertEquals(prefix+" display orientation",expectedLandscape,actualLandscape);
+                // Check geometry on the original output first. PDFBox 2.0.27 guesses
+                // extra word separators on rotated text. Read in the authored coordinates
+                // of this in-memory test copy, then restore the verified rotation.
+                int rotation=page.getRotation();
+                try{
+                    page.setRotation(0);
+                    PDFTextStripper reader=new PDFTextStripper();
+                    reader.setStartPage(index+1);reader.setEndPage(index+1);
+                    String actual=reader.getText(doc).replaceAll("\\s+"," ").trim();
+                    assertEquals(prefix+" text",expected.title,actual);
+                }finally{page.setRotation(rotation);}
             }
         }
     }
@@ -151,6 +156,9 @@ public class DocumentRegressionTest {
     @Test public void pageVerifierRejectsIncorrectOutput()throws Exception{
         PDFBoxResourceLoader.init(context());
         verifyPages(fixture(SECOND,FIRST),SECOND,FIRST);
+        verifyPages(fixture(THIRD),THIRD);
+        expectValidationFailure("rotated page missing text",fixture(THIRD.withText("")),THIRD);
+        expectValidationFailure("rotated wrong spacing",fixture(THIRD.withText("TH IRD PAGE")),THIRD);
         expectValidationFailure("blank first page",fixture(SECOND.withText(""),FIRST),SECOND,FIRST);
         expectValidationFailure("missing second page",fixture(SECOND),SECOND,FIRST);
         expectValidationFailure("incorrect order",fixture(FIRST,SECOND),SECOND,FIRST);

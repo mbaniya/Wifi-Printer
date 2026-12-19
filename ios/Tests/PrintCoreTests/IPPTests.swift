@@ -138,7 +138,9 @@ final class IPPTests: XCTestCase {
         let original = try snapshot(jobGroup(), config: origin)
         let selection = try XCTUnwrap(original.jobs.first)
         XCTAssertTrue(original.permitsCancellation(of: selection, config: origin))
-        XCTAssertFalse(original.permitsCancellation(of: selection, config: config(host: "192.168.1.55")))
+        let other = config(host: "192.168.1.55")
+        XCTAssertFalse(original.permitsCancellation(of: selection, config: other))
+        XCTAssertFalse(try snapshot(jobGroup(), config: other).permitsCancellation(of: selection, config: other))
         XCTAssertFalse(original.permitsCancellation(of: selection, config: PrinterConfiguration(
             host: origin.host, port: origin.port, path: "/printers/different", transport: origin.transport,
             auth: origin.auth, username: origin.username, password: origin.password, allowPlain: true,

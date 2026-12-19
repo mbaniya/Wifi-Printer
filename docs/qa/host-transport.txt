@@ -1,0 +1,148 @@
+PASS batch count, input boundaries, output bounds and ZIP overhead
+PASS print-state transitions, persistent uncertainty, duplicate guard, failed persistence and test-page copy cap
+Android job options passed
+IPP queue grouping tests passed
+Raster PDF structural tests passed
+PASS op=2 valid accepted=true connections=1
+PASS op=2 consent accepted=false connections=0
+PASS op=2 redirect accepted=false connections=1
+PASS op=2 denied accepted=false connections=1
+PASS op=2 timeout accepted=false connections=1
+PASS op=2 wrongType accepted=false connections=1
+PASS op=2 id accepted=false connections=1
+PASS op=2 status accepted=false connections=1
+PASS op=2 version accepted=false connections=1
+PASS op=2 unfinished accepted=false connections=1
+PASS op=2 prefix accepted=false connections=1
+PASS op=4 valid accepted=true connections=1
+PASS op=4 consent accepted=false connections=0
+PASS op=4 redirect accepted=false connections=1
+PASS op=4 denied accepted=false connections=1
+PASS op=4 timeout accepted=false connections=1
+PASS op=4 wrongType accepted=false connections=1
+PASS op=4 id accepted=false connections=1
+PASS op=4 status accepted=false connections=1
+PASS op=4 version accepted=false connections=1
+PASS op=4 unfinished accepted=false connections=1
+PASS op=4 prefix accepted=false connections=1
+PASS op=8 valid accepted=true connections=1
+PASS op=8 consent accepted=false connections=0
+PASS op=8 redirect accepted=false connections=1
+PASS op=8 denied accepted=false connections=1
+PASS op=8 timeout accepted=false connections=1
+PASS op=8 wrongType accepted=false connections=1
+PASS op=8 id accepted=false connections=1
+PASS op=8 status accepted=false connections=1
+PASS op=8 version accepted=false connections=1
+PASS op=8 unfinished accepted=false connections=1
+PASS op=8 prefix accepted=false connections=1
+PASS 2925 range combinations
+PASS extended op=2 valid outcome=ACCEPTED submissions=1
+PASS extended op=2 parameters outcome=ACCEPTED submissions=1
+PASS extended op=2 legacy outcome=ACCEPTED submissions=1
+PASS extended op=2 v2 outcome=ACCEPTED submissions=1
+PASS extended op=2 futureMinor outcome=UNKNOWN submissions=1
+PASS extended op=2 missingOperationAttribute outcome=UNKNOWN submissions=1
+PASS extended op=2 duplicateCharset outcome=UNKNOWN submissions=1
+PASS extended op=2 badNameLength outcome=UNKNOWN submissions=1
+PASS extended op=2 badValueLength outcome=UNKNOWN submissions=1
+PASS extended op=2 missingName outcome=UNKNOWN submissions=1
+PASS extended op=2 badBoolean outcome=UNKNOWN submissions=1
+PASS extended op=2 shortInteger outcome=UNKNOWN submissions=1
+PASS extended op=2 badTextWithLanguage outcome=UNKNOWN submissions=1
+PASS extended op=2 unknownGroup outcome=UNKNOWN submissions=1
+PASS extended op=2 repeatedOperation outcome=UNKNOWN submissions=1
+PASS extended op=2 unterminatedCollection outcome=UNKNOWN submissions=1
+PASS extended op=2 orphanCollectionMember outcome=UNKNOWN submissions=1
+PASS extended op=2 reservedSuccess outcome=UNKNOWN submissions=1
+PASS extended op=2 trailing outcome=UNKNOWN submissions=1
+PASS extended op=2 badParameter outcome=UNKNOWN submissions=1
+PASS extended op=2 commaType outcome=UNKNOWN submissions=1
+PASS extended op=2 headerInjection outcome=UNKNOWN submissions=1
+PASS extended op=2 noType outcome=UNKNOWN submissions=1
+PASS extended op=2 oversized outcome=UNKNOWN submissions=1
+PASS extended op=2 timeoutAfterSubmission outcome=UNKNOWN submissions=1
+PASS extended op=2 serverReject outcome=UNKNOWN submissions=1
+PASS extended op=2 httpServerError outcome=UNKNOWN submissions=1
+PASS extended op=2 clientReject outcome=FAILED submissions=1
+PASS extended op=2 httpDenied outcome=FAILED submissions=1
+PASS extended op=2 consent outcome=FAILED submissions=0
+PASS extended op=4 valid outcome=ACCEPTED submissions=0
+PASS extended op=4 parameters outcome=ACCEPTED submissions=0
+PASS extended op=4 legacy outcome=ACCEPTED submissions=0
+PASS extended op=4 v2 outcome=ACCEPTED submissions=0
+PASS extended op=4 futureMinor outcome=FAILED submissions=0
+PASS extended op=4 missingOperationAttribute outcome=FAILED submissions=0
+PASS extended op=4 duplicateCharset outcome=FAILED submissions=0
+PASS extended op=4 badNameLength outcome=FAILED submissions=0
+PASS extended op=4 badValueLength outcome=FAILED submissions=0
+PASS extended op=4 missingName outcome=FAILED submissions=0
+PASS extended op=4 badBoolean outcome=FAILED submissions=0
+PASS extended op=4 shortInteger outcome=FAILED submissions=0
+PASS extended op=4 badTextWithLanguage outcome=FAILED submissions=0
+PASS extended op=4 unknownGroup outcome=FAILED submissions=0
+PASS extended op=4 repeatedOperation outcome=FAILED submissions=0
+PASS extended op=4 unterminatedCollection outcome=FAILED submissions=0
+PASS extended op=4 orphanCollectionMember outcome=FAILED submissions=0
+PASS extended op=4 reservedSuccess outcome=FAILED submissions=0
+PASS extended op=4 trailing outcome=FAILED submissions=0
+PASS extended op=4 badParameter outcome=FAILED submissions=0
+PASS extended op=4 commaType outcome=FAILED submissions=0
+PASS extended op=4 headerInjection outcome=FAILED submissions=0
+PASS extended op=4 noType outcome=FAILED submissions=0
+PASS extended op=4 oversized outcome=FAILED submissions=0
+PASS extended op=4 timeoutAfterSubmission outcome=FAILED submissions=0
+PASS extended op=4 serverReject outcome=FAILED submissions=0
+PASS extended op=4 httpServerError outcome=FAILED submissions=0
+PASS extended op=4 clientReject outcome=FAILED submissions=0
+PASS extended op=4 httpDenied outcome=FAILED submissions=0
+PASS extended op=4 consent outcome=FAILED submissions=0
+PASS extended op=8 valid outcome=ACCEPTED submissions=0
+PASS extended op=8 parameters outcome=ACCEPTED submissions=0
+PASS extended op=8 legacy outcome=ACCEPTED submissions=0
+PASS extended op=8 v2 outcome=ACCEPTED submissions=0
+PASS extended op=8 futureMinor outcome=UNKNOWN submissions=0
+PASS extended op=8 missingOperationAttribute outcome=UNKNOWN submissions=0
+PASS extended op=8 duplicateCharset outcome=UNKNOWN submissions=0
+PASS extended op=8 badNameLength outcome=UNKNOWN submissions=0
+PASS extended op=8 badValueLength outcome=UNKNOWN submissions=0
+PASS extended op=8 missingName outcome=UNKNOWN submissions=0
+PASS extended op=8 badBoolean outcome=UNKNOWN submissions=0
+PASS extended op=8 shortInteger outcome=UNKNOWN submissions=0
+PASS extended op=8 badTextWithLanguage outcome=UNKNOWN submissions=0
+PASS extended op=8 unknownGroup outcome=UNKNOWN submissions=0
+PASS extended op=8 repeatedOperation outcome=UNKNOWN submissions=0
+PASS extended op=8 unterminatedCollection outcome=UNKNOWN submissions=0
+PASS extended op=8 orphanCollectionMember outcome=UNKNOWN submissions=0
+PASS extended op=8 reservedSuccess outcome=UNKNOWN submissions=0
+PASS extended op=8 trailing outcome=UNKNOWN submissions=0
+PASS extended op=8 badParameter outcome=UNKNOWN submissions=0
+PASS extended op=8 commaType outcome=UNKNOWN submissions=0
+PASS extended op=8 headerInjection outcome=UNKNOWN submissions=0
+PASS extended op=8 noType outcome=UNKNOWN submissions=0
+PASS extended op=8 oversized outcome=UNKNOWN submissions=0
+PASS extended op=8 timeoutAfterSubmission outcome=UNKNOWN submissions=0
+PASS extended op=8 serverReject outcome=UNKNOWN submissions=0
+PASS extended op=8 httpServerError outcome=UNKNOWN submissions=0
+PASS extended op=8 clientReject outcome=FAILED submissions=0
+PASS extended op=8 httpDenied outcome=FAILED submissions=0
+PASS extended op=8 consent outcome=FAILED submissions=0
+PASS extended op=2 missingIdentity outcome=UNKNOWN submissions=1
+PASS extended op=2 missingUri outcome=UNKNOWN submissions=1
+PASS extended op=2 zeroJobId outcome=UNKNOWN submissions=1
+PASS extended op=2 idWrongTag outcome=UNKNOWN submissions=1
+PASS extended op=2 wrongUri outcome=UNKNOWN submissions=1
+PASS extended op=2 duplicateId outcome=UNKNOWN submissions=1
+PASS extended op=2 multipleJobs outcome=UNKNOWN submissions=1
+PASS extended op=8 wrongCancelTarget outcome=UNKNOWN submissions=0
+PASS extended op=2 collectionIsolated outcome=ACCEPTED submissions=1
+PASS extended op=10 collectionIsolated outcome=ACCEPTED submissions=0
+PASS extended op=10 multipleJobs outcome=FAILED submissions=0
+PASS extended op=10 duplicateId outcome=FAILED submissions=0
+PASS extended op=10 idWrongTag outcome=FAILED submissions=0
+PASS extended op=10 unterminatedCollection outcome=FAILED submissions=0
+PASS extended op=10 missingIdentity outcome=ACCEPTED submissions=0
+PASS extended op=11 valid outcome=ACCEPTED submissions=0
+PASS extended op=11 missingPrinterAttributes outcome=FAILED submissions=0
+PASS 107 extended cases; queue collection isolation, state and capability ordering verified
+PASS actual JPEG PDF rendering, dimensions, page order and sampled colours

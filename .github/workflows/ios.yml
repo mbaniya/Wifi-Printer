@@ -27,7 +27,7 @@ jobs:
       - run: sudo apt-get update && sudo apt-get install -y libcups2-dev && python3 tests/test-gray.py
       - run: swift test --package-path ios
   ios:
-    runs-on: macos-26
+    runs-on: macos-15
     timeout-minutes: 35
     steps:
       - uses: actions/checkout@v4
@@ -40,7 +40,15 @@ jobs:
           brew install xcodegen
           cd ios
           xcodegen generate
-          xcodebuild -project PrintConf.xcodeproj -scheme PrintConf -configuration Debug -destination 'generic/platform=iOS Simulator' -derivedDataPath simulator-build CODE_SIGNING_ALLOWED=NO build
+          xcodebuild -project PrintConf.xcodeproj -scheme PrintConf -configuration Debug -destination 'generic/platform=iOS Simulator' -derivedDataPath simulator-build CODE_SIGN_IDENTITY=- build
+          device=$(xcrun simctl list devices available -j | python3 ../scripts/select-simulator.py)
+          xcrun simctl boot "$device"
+          trap 'xcrun simctl shutdown "$device" || true' EXIT
+          xcrun simctl bootstatus "$device" -b
+          xcrun simctl install "$device" simulator-build/Build/Products/Debug-iphonesimulator/PrintConf.app
+          xcrun simctl launch "$device" com.mbaniya.PrintConf
+          sleep 5
+          xcrun simctl spawn "$device" launchctl list | grep -E '^[0-9]+[[:space:]].*com[.]mbaniya[.]PrintConf'
           xcodebuild -project PrintConf.xcodeproj -scheme PrintConf -configuration Release -destination 'generic/platform=iOS' -derivedDataPath build CODE_SIGNING_ALLOWED=NO build
           mkdir Payload
           cp -R build/Build/Products/Release-iphoneos/PrintConf.app Payload/
