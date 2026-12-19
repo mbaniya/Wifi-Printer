@@ -4,7 +4,7 @@
   <p><strong>Print PDFs, photos and camera scans from iPhone, iPad and Android.</strong></p>
   <p>
     <a href="https://mbaniya.github.io/Wifi-Printer/">Website</a> ·
-    <a href="https://github.com/mbaniya/Wifi-Printer/raw/refs/heads/main/WiFi-Printer.apk"><strong>Download Android APK · v0.2 build 5</strong></a> ·
+    <a href="https://github.com/mbaniya/Wifi-Printer/releases/download/v0.9.0-beta.1/WiFi-Printer.apk"><strong>Download Android APK · v0.9.0 Beta 1</strong></a> ·
     <a href="#iphone-and-ipad">iPhone and iPad</a> ·
     <a href="docs/compatibility.md">Compatibility</a> ·
     <a href="PRIVACY.md">Privacy</a>
@@ -15,32 +15,30 @@ WiFi Printer is a free, open-source app for network printers and USB printers sh
 
 The app renders documents on your phone and sends them to the selected printer. It has no app account, ads or cloud conversion service. You can save printer profiles, preview pages, choose a page range, adjust scale and rotation, and review recent jobs.
 
-**v0.2 is a development preview.** Both mobile builds passed automated checks. Physical compatibility varies by printer, router and driver. Try one test page first.
+**[v0.9.0 Beta 1 · Build 6](https://github.com/mbaniya/Wifi-Printer/releases/tag/v0.9.0-beta.1)** is available under **Releases → Assets**. Physical printing safety checks are pending. Use offline document tools for now.
 
 ## Android APK
 
-**[Download WiFi-Printer.apk](https://github.com/mbaniya/Wifi-Printer/raw/refs/heads/main/WiFi-Printer.apk)** · Android 8 or later · 3.75 MB · Development build 5
+**[Download WiFi-Printer.apk](https://github.com/mbaniya/Wifi-Printer/releases/download/v0.9.0-beta.1/WiFi-Printer.apk)** · Android 8 or later · 42.28 MB · Release signed
 
-Open this page in your phone’s browser and tap the download link. Open **WiFi-Printer.apk** from Downloads and follow Android’s installation prompts. No GitHub account or ZIP extraction is needed. You can also select **WiFi-Printer.apk** in the repository file list above and choose **Download raw file**.
-
-This APK is signed with a development key. If an existing installation uses another signing key, Android may reject the update. Removing the old app erases saved printers and history.
+Open **WiFi-Printer.apk** in Downloads. No GitHub account or ZIP extraction is needed. Earlier previews used a different signing key. If Android rejects the update, keep the existing app installed to preserve saved printers and history.
 
 <details>
-<summary>Verify the test build</summary>
+<summary>Verify the signed APK</summary>
 
-The APK is the original <code>app-debug.apk</code> from [Android build 5](https://github.com/mbaniya/Wifi-Printer/actions/runs/50032343758), renamed for download. [View the source used to build it](https://github.com/mbaniya/Wifi-Printer/tree/3b8d3d3d8545a3539e585444064dea0778f5fab8).
+[Build workflow](https://github.com/mbaniya/Wifi-Printer/actions/runs/50496598243) · [Source code](https://github.com/mbaniya/Wifi-Printer/tree/v0.9.0-beta.1)
 
 SHA-256
 
 ```text
-a1ce7fc105d3ffb665dc97d0a1821505c54d253a835768ed40f790178983b8cb
+c3182a6cf317418416b6ca0cdec797dba31ca7f5f47a7432c306223ffa9640f0
 ```
 
 </details>
 
 ## iPhone and iPad
 
-On iOS 17 or later, open the [iOS builds](https://github.com/mbaniya/Wifi-Printer/actions/workflows/ios.yml), choose a successful run and extract the **PrintConf-unsigned** artifact. The IPA requires signing. See the [installation and update guide](docs/distribution.md) for AltStore Classic and the optional Share extension.
+On iOS 17 or later, [download WiFi-Printer-unsigned.ipa](https://github.com/mbaniya/Wifi-Printer/releases/download/v0.9.0-beta.1/WiFi-Printer-unsigned.ipa). Personal signing is required. See the [installation and update guide](docs/distribution.md) for AltStore Classic and the optional Share extension.
 
 ## Connect a printer
 
