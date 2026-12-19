@@ -37,6 +37,8 @@ struct PrintDesk: View {
     @AppStorage("preferredProfile") private var preferred = ""
     @State private var restored = false
     @State private var trackedRecord: UUID?
+    @State private var trackedQueue: PrinterQueueIdentity?
+    @State private var lastOutcomeUnknown = false
     @Environment(\.scenePhase) private var phase
     @State private var economy = false
     @State private var picking = false
@@ -63,11 +65,20 @@ struct PrintDesk: View {
     @State private var profileName = ""
     @State private var profiles: [SavedPrinter] = LocalStore.read("profiles", fallback: [])
     @State private var history: [PrintRecord] = LocalStore.read("history", fallback: [])
+    #if !PRINT_SHARE
+    private enum Tool: Hashable { case scan, images, pdf, compress, ocr, batch }
+    @State private var activeTool: Tool?
+    #endif
     @StateObject private var discovery = PrinterDiscovery()
+    @State private var queueLookupMessage = ""
     @State private var queueResults: [String] = []
     @State private var showDiscovery = false
     @State private var credentialEndpoint = ""
     @State private var remembered = false
+    @State private var showEditor = false
+    @State private var editingProfileID: UUID?
+    @State private var deletingProfile: SavedPrinter?
+    @State private var showDiagnostics = false
 
 
     var body: some View {
@@ -79,7 +90,7 @@ struct PrintDesk: View {
                     Button("Done",action:finish).disabled(busy)
                 }.padding(.horizontal)
             }
-            tabs
+            tabs.tint(PastelTheme.accent)
         }
     }
     private var tabs: some View {
@@ -88,7 +99,7 @@ struct PrintDesk: View {
             Form {
                 Section {
                     HStack(spacing:14) {
-                        Image(systemName:"printer.fill").font(.title).foregroundStyle(.teal)
+                        Image(systemName:"printer.fill").font(.title).foregroundStyle(PastelTheme.accent)
                         VStack(alignment:.leading,spacing:5) {
                             Text(profileName.isEmpty ? (host.isEmpty ? "No printer configured" : host) : profileName).font(.headline)
                             Text(status).font(.subheadline).foregroundStyle(failed ? Color.red : Color.secondary)
@@ -99,10 +110,26 @@ struct PrintDesk: View {
                     if !detail.isEmpty {
                         Text(detail).font(.system(.caption,design:.monospaced)).textSelection(.enabled)
                     }
-                    if job != nil {
+                    if job != nil && trackedQueue == self.config().queueIdentity {
                         Button("Refresh job status") { send(.getJobAttributes) }.disabled(busy)
                     }
+                    if lastOutcomeUnknown || history.first?.status.hasPrefix("Unknown outcome") == true {
+                        Text("Check your printer and its queue before sending another job. No automatic retry was attempted.").font(.caption)
+                        Button("Printer queue and controls") { tab = 1 }.disabled(busy)
+                    }
                 }
+                #if !PRINT_SHARE
+                Section("Document tools") {
+                    LazyVGrid(columns: [GridItem(.adaptive(minimum: 132), spacing: 10)], spacing: 10) {
+                        Button { activeTool = .scan } label: { PastelToolTile(title: "Scan & library", symbol: "doc.viewfinder", colour: PastelTheme.mint) }
+                        Button { activeTool = .images } label: { PastelToolTile(title: "Image tools", symbol: "photo", colour: PastelTheme.blue) }
+                        Button { activeTool = .pdf } label: { PastelToolTile(title: "Merge & split PDF", symbol: "doc.on.doc", colour: PastelTheme.lavender) }
+                        Button { activeTool = .compress } label: { PastelToolTile(title: "Compress PDF", symbol: "arrow.down.right.and.arrow.up.left", colour: PastelTheme.peach) }
+                        Button { activeTool = .ocr } label: { PastelToolTile(title: "Extract text & OCR", symbol: "text.viewfinder", colour: PastelTheme.pink) }
+                        Button { activeTool = .batch } label: { PastelToolTile(title: "Batch images", symbol: "square.stack", colour: PastelTheme.mint) }
+                    }.buttonStyle(.plain)
+                }.listRowBackground(Color.clear)
+                #endif
                 Section("Recent jobs") {
                     ForEach(history.prefix(3)) { r in
                         VStack(alignment:.leading) { Text(r.name); Text("\(r.pages) pages • \(r.status)").font(.caption) }
@@ -116,7 +143,6 @@ struct PrintDesk: View {
                     if VNDocumentCameraViewController.isSupported {
                         Button { scanning = true } label: { Label("Scan with camera",systemImage:"doc.viewfinder") }
                     }
-                    Button("System AirPrint") { nativePrint() }.disabled(document == nil || selectedPages.isEmpty)
                     #endif
                 }.disabled(busy)
                 Section("Document") {
@@ -142,7 +168,7 @@ struct PrintDesk: View {
                                 }
                             }
                         }
-                        Button("Use test page instead") { document = nil; filename = ""; pdfPages = nil; selectedPages = [1] }
+                        Button("Use test page instead") { prepareTestPage() }
                     }
                     layoutControls
                 }.disabled(busy)
@@ -153,7 +179,20 @@ struct PrintDesk: View {
                     }.buttonStyle(.borderedProminent).disabled(busy || selectedPages.isEmpty || host.isEmpty)
                 } footer: { Text("Rendered on this device. Direct PDF preserves colour. Raster drivers print in black and white.") }
             }
-            .navigationTitle("WiFi Printer").tint(.teal)
+            .scrollContentBackground(.hidden).background(PastelTheme.background)
+            #if !PRINT_SHARE
+            .navigationDestination(item: $activeTool) { tool in
+                switch tool {
+                case .scan: ScanLibraryView()
+                case .images: ConversionDesk()
+                case .pdf: PDFDesk()
+                case .compress: PDFCompressionView()
+                case .ocr: OCRDesk()
+                case .batch: BatchImageDesk()
+                }
+            }
+            #endif
+            .navigationTitle("WiFi Printer").navigationBarTitleDisplayMode(.inline).tint(PastelTheme.accent)
             .scrollDismissesKeyboard(.interactively)
             .onChange(of: photo) { _, item in
                 Task {
@@ -187,60 +226,114 @@ struct PrintDesk: View {
                 }.ignoresSafeArea()
             }
             #endif
-            .confirmationDialog(confirmationTitle,
-                                isPresented:$confirm,titleVisibility:.visible) {
-                Button("Print") { send(.printJob) }
-                Button("Cancel",role:.cancel) {}
+            .sheet(isPresented: $confirm) {
+                PrintConfirmationSheet(printer: profileName.isEmpty ? host : profileName,
+                    document: document == nil ? "Test page" : filename, paper: sheet.paper.title,
+                    copies: document == nil ? 1 : copies, pages: document == nil ? 1 : selectedPages.count * copies,
+                    unencrypted: wire != "IPP / IPPS" || transport == .ipp,
+                    driver: driver,
+                    uncertainPreviousJob: lastOutcomeUnknown || history.first?.status.contains("outcome unknown") == true || history.first?.status.hasPrefix("Unknown outcome") == true,
+                    submit: { confirm = false; send(.printJob) }, cancel: { confirm = false })
             }
         }.tabItem { Label("Home", systemImage: "house") }.tag(0)
         NavigationStack {
             Form {
                 Section("Saved printers") {
+                    if profiles.isEmpty { Text("No saved printers. Add or discover one below.").font(.subheadline).foregroundStyle(.secondary) }
                     ForEach(profiles) { p in
-                        Button { load(p) } label: { VStack(alignment: .leading) { Text(p.name); Text(p.host + ":" + p.port).font(.caption) } }
-                    }.onDelete { offsets in
-                        for index in offsets {
-                            let id = profiles[index].id.uuidString
-                            LocalStore.removePassword(id)
-                            if id == preferred { resetPrinter() }
+                        HStack {
+                            Button {
+                                load(p); editingProfileID = nil; showEditor = false
+                            } label: {
+                                HStack {
+                                    Image(systemName: preferred == p.id.uuidString ? "checkmark.circle.fill" : "printer")
+                                    VStack(alignment: .leading) {
+                                        Text(p.name).font(.headline)
+                                        Text(p.host + ":" + p.port).font(.caption).foregroundStyle(.secondary)
+                                    }
+                                }
+                            }.buttonStyle(.borderless)
+                            Spacer()
+                            Menu {
+                                Button("Edit") { load(p); editingProfileID = p.id; showEditor = true }
+                                Button("Select as default") { load(p); editingProfileID = nil; showEditor = false }
+                                Button("Remove", role: .destructive) { deletingProfile = p }
+                            } label: { Image(systemName: "ellipsis.circle").accessibilityLabel("Manage " + p.name) }
                         }
-                        profiles.remove(atOffsets: offsets); LocalStore.write(profiles, "profiles")
                     }
-                    Button("New printer") { resetPrinter() }
-                    Button("Discover network printers") { discovery.start(); showDiscovery = true }
-                    Button("Find shared CUPS queues") { findQueues() }.disabled(host.isEmpty || busy || wire != "IPP / IPPS")
-                    ForEach(queueResults, id: \.self) { value in Button(value) { path = value; credentialEndpoint = endpoint; queueResults = [] } }
+                    Button { resetPrinter(); editingProfileID = nil; showEditor = true } label: { Label("Add printer", systemImage: "plus.circle") }
+                    Button { discovery.start(); showDiscovery = true } label: { Label("Discover printers", systemImage: "wifi") }
+                }.disabled(busy)
+                if showEditor {
+                    Section(editingProfileID == nil ? "Add printer" : "Edit printer") {
+                        TextField("Printer name", text: $profileName)
+                        connection
+                        Toggle("Remember password on this device", isOn: $remembered)
+                        Button("Find shared CUPS queues") { findQueues() }.disabled(host.isEmpty || busy || wire != "IPP / IPPS")
+                        if !queueLookupMessage.isEmpty { Text(queueLookupMessage).font(.footnote) }
+                        ForEach(queueResults, id: \.self) { value in Button(value) { path = value; credentialEndpoint = endpoint; queueResults = [] } }
+                        Button("Save printer profile") { saveProfile() }
+                        Button("Close editor") { showEditor = false; editingProfileID = nil }
+                    }.disabled(busy)
                 }
-                .disabled(busy)
-                Section("Manual configuration") {
-                    TextField("Printer name", text: $profileName)
-                    connection
-                    Toggle("Remember password on this device", isOn: $remembered)
-                    Button("Save printer profile") { saveProfile() }
-                }.disabled(busy)
-                Section("Diagnostics") {
-                    Button("Check connection") { send(.getPrinterAttributes) }
-                    if let suggestedDriver {
-                        Button("Use suggested driver: \(suggestedDriver)") { driver = suggestedDriver }
-                    }
-                    Button("Validate print settings") { send(.validateJob) }.disabled(wire != "IPP / IPPS")
-                    Button("Print test page") { document = nil; filename = ""; pdfPages = nil; selectedPages = [1]; tab = 0; confirm = true }
-                    Text(status)
-                    if !detail.isEmpty { Text(detail).font(.caption).textSelection(.enabled) }
-                }.disabled(busy)
-            }.navigationTitle("Printers")
+                if !host.isEmpty {
+                    Section("Selected printer") {
+                        Text(profileName.isEmpty ? host : profileName).font(.headline)
+                        if wire != "IPP / IPPS" || transport == .ipp {
+                            Text(allowPlain ? "Unencrypted connection approved for this session" : "Legacy connection: approval required").font(.caption)
+                            Toggle("Allow unencrypted connection", isOn: $allowPlain)
+                        }
+                        #if !PRINT_SHARE
+                        if wire == "IPP / IPPS" && (credentialEndpoint.isEmpty || credentialEndpoint == endpoint) {
+                            NavigationLink("Live print queue") { LivePrinterQueue(config: config()).id(config().queueIdentity) }
+                        }
+                        #endif
+                        DisclosureGroup("Advanced diagnostics", isExpanded: $showDiagnostics) {
+                            Button("Check connection") { send(.getPrinterAttributes) }
+                            if wire == "IPP / IPPS" && transport == .ipp { Button("Probe encrypted IPPS") { probeIPPS() } }
+                            if let suggestedDriver {
+                                Button("Use suggested driver: \(suggestedDriver)") { driver = suggestedDriver }
+                            }
+                            Button("Validate print settings") { send(.validateJob) }.disabled(wire != "IPP / IPPS")
+                            Button("Prepare test page") { prepareTestPage(); tab = 0 }
+                            Text(status)
+                            if !detail.isEmpty { Text(detail).font(.caption).textSelection(.enabled) }
+                        }
+                    }.disabled(busy)
+                }
+            }.scrollContentBackground(.hidden).background(PastelTheme.background).navigationTitle("Printers").navigationBarTitleDisplayMode(.inline)
+            .confirmationDialog("Remove saved printer?", isPresented: Binding(get: { deletingProfile != nil }, set: { if !$0 { deletingProfile = nil } }), presenting: deletingProfile) { p in
+                Button("Remove printer and password", role: .destructive) {
+                    LocalStore.removePassword(p.id.uuidString)
+                    profiles.removeAll { $0.id == p.id }; LocalStore.write(profiles, "profiles")
+                    if preferred == p.id.uuidString { resetPrinter() }
+                    showEditor = false; editingProfileID = nil
+                }
+            } message: { p in Text(p.name) }
             .sheet(isPresented: $showDiscovery, onDismiss: { discovery.stop() }) {
                 NavigationStack {
                     List {
-                        Text("Advertised services only. For hidden USB queues, enter the router address and use Find shared CUPS queues.").font(.caption)
-                        ForEach(discovery.results) { result in
+                        Text("Bonjour finds advertised printers. Some USB print servers only list queues on the router.").font(.caption)
+                        Text(discovery.message).font(.footnote)
+                        Button("Refresh discovery") { discovery.start() }
+                        Button("Manual setup") { resetPrinter(); editingProfileID = nil; showEditor = true; showDiscovery = false }
+                        if let router = discovery.router {
+                            Section("Wi-Fi router") {
+                                Text("Only on trusted Wi-Fi. This sends an unencrypted IPP query to "+router+":631 without credentials or documents.").font(.caption)
+                                Button("Allow unencrypted queue lookup") { discovery.lookupApprovedRouter(router) }
+                                    .disabled(discovery.lookingUp)
+                                if !discovery.routerStatus.isEmpty { Text(discovery.routerStatus).font(.footnote) }
+                            }
+                        }
+                        ForEach(nearbyPrinters) { result in
                             Button {
                                 resetPrinter()
                                 host = result.host; port = String(result.port); path = result.path; profileName = result.name
                                 transport = result.secure ? .ipps : .ipp
                                 wire = result.wire
                                 auth = .none; password = ""; username = ""; pin = ""; allowPlain = false; remembered = false
-                                driver = result.suggestedDriver ?? "Choose driver"; showDiscovery = false
+                                driver = "Choose driver"; showDiscovery = false; editingProfileID = nil; showEditor = true
+                                status = result.suggestedDriver.map { "Suggested language: " + $0 + ". Confirm compatibility before selecting." } ?? "Select a verified printer language."
                             } label: { VStack(alignment: .leading) { Text(result.name); Text("\(result.host):\(result.port) \(result.path)").font(.caption); Text(result.suggestedDriver.map { "Suggested: "+$0 } ?? "Select a compatible driver manually").font(.caption) } }
                         }
                     }.navigationTitle("Nearby printers").toolbar { ToolbarItem(placement:.confirmationAction) { Button("Done") { showDiscovery = false } } }
@@ -255,24 +348,46 @@ struct PrintDesk: View {
                         Button(record.test == true ? "Prepare another test" : "Choose file to reprint") {
                             tab = 0
                             if record.test == true {
-                                document = nil; filename = ""; pdfPages = nil; selectedPages = [1]; copies = record.copies ?? 1
+                                prepareTestPage()
                             } else { retry = record; picking = true }
                         }.buttonStyle(.borderless).disabled(busy)
                     }
-                }.onDelete { offsets in history.remove(atOffsets: offsets); LocalStore.write(history, "history") }
-                Button("Clear history", role: .destructive) { history = []; LocalStore.write(history, "history") }
+                }.onDelete { offsets in if !busy { history.remove(atOffsets: offsets); LocalStore.write(history, "history") } }
+                Button("Clear history", role: .destructive) { history = []; LocalStore.write(history, "history") }.disabled(busy)
                 Section("About") {
                     let info = Bundle.main.infoDictionary
                     let version = info?["CFBundleShortVersionString"] as? String ?? ""
                     let number = info?["CFBundleVersion"] as? String ?? ""
                     Text("WiFi Printer \(version) (\(number))")
                 }
-            }.navigationTitle("Jobs")
-        }.tabItem { Label("Jobs", systemImage: "clock") }.tag(2)
-        }.tint(.teal)
+            }.scrollContentBackground(.hidden).background(PastelTheme.background).navigationTitle("History").navigationBarTitleDisplayMode(.inline)
+        }.tabItem { Label("History", systemImage: "clock") }.tag(2)
+        NavigationStack {
+            Form {
+                Section("Privacy") {
+                    Text("Documents are processed on this device. Encrypted IPPS is preferred; legacy connections require explicit approval.")
+                }
+                #if !PRINT_SHARE
+                Section("Advanced") {
+                    Button("System AirPrint fallback") { nativePrint() }.disabled(busy || document == nil || selectedPages.isEmpty)
+                }
+                #endif
+                Section("About") {
+                    Text("WiFi Printer · local printing and document tools")
+                }
+            }.scrollContentBackground(.hidden).background(PastelTheme.background).navigationTitle("Settings").navigationBarTitleDisplayMode(.inline)
+        }.tabItem { Label("Settings", systemImage: "gearshape") }.tag(3)
+        }.tint(PastelTheme.accent)
         .onAppear {
             guard !restored else { return }
             restored = true
+            // A persisted in-flight submission surviving a restart is not safe to retry.
+            var repairedHistory = false
+            for i in history.indices where history[i].status == "Sending" {
+                history[i].status = "Unknown outcome • app closed during delivery"; repairedHistory = true
+            }
+            if repairedHistory { LocalStore.write(history,"history") }
+            lastOutcomeUnknown = history.first?.status.hasPrefix("Unknown outcome") == true || history.first?.status.contains("outcome unknown") == true
             if let sharedFile {
                 do { try accept(sharedFile,name:sharedName) }
                 catch { showError(error) }
@@ -282,14 +397,20 @@ struct PrintDesk: View {
         }
         .onOpenURL { url in
             guard !busy, url.isFileURL else { return }
+            #if !PRINT_SHARE
+            activeTool = nil
+            #endif
             tab = 0; preview = false; confirm = false; retry = nil; open(url)
         }
         .onChange(of: phase) { _, state in if state != .active { reveal = false } }
         .onChange(of: endpoint) { _, new in
-            job = nil; suggestedDriver = nil; queueResults = []; detail = ""; reveal = false
+            job = nil; suggestedDriver = nil; queueResults = []; queueLookupMessage = ""; detail = ""; reveal = false
             if credentialEndpoint != new {
                 password = ""; pin = ""; remembered = false; allowPlain = false; credentialEndpoint = new
             }
+        }
+        .onChange(of: config().queueIdentity) { _, current in
+            if trackedQueue != current { job = nil; trackedRecord = nil; trackedQueue = nil }
         }
         .onChange(of: tab) { _, _ in reveal = false }
     }
@@ -304,7 +425,8 @@ struct PrintDesk: View {
                 Text("600 dpi").tag(600)
             }
         }
-        Stepper("Copies: \(copies)",value:$copies,in:1...10)
+        if document == nil { Text("Copies: 1 (test page)") }
+        else { Stepper("Copies: \(copies)",value:$copies,in:1...10) }
         Stepper("Scale: \(sheet.percent)%",value:$sheet.percent,in:25...100,step:5)
         Toggle("Rotate content 90°",isOn:$sheet.rotate)
         if driver == "Brother raster" { Toggle("Save toner",isOn:$economy) }
@@ -343,15 +465,22 @@ struct PrintDesk: View {
         }
         retry = nil; failed = false; detail = ""; status = "Ready for review"
     }
+    private var nearbyPrinters: [DiscoveredPrinter] {
+        var seen = Set<String>()
+        return (discovery.results + discovery.routerResults).filter { seen.insert($0.id).inserted }
+    }
     private func resetPrinter() {
         preferred = ""; profileName = ""; host = ""; path = "/ipp/print"; port = "631"
         password = ""; username = ""; pin = ""; allowPlain = false; remembered = false
         driver = "Choose driver"; suggestedDriver = nil; wire = "IPP / IPPS"; transport = .ipps
-        auth = .none; format = .octet; job = nil; queueResults = []; reveal = false
+        auth = .none; format = .octet; job = nil; trackedQueue = nil; trackedRecord = nil; queueResults = []; reveal = false
         sides = "Default"; colour = "Default"; credentialEndpoint = endpoint
     }
+    private func prepareTestPage() {
+        document = nil; filename = ""; pdfPages = nil; selectedPages = [1]; copies = 1
+    }
     private var confirmationTitle: String {
-        guard document != nil else { return copies == 1 ? "Print one test sheet?" : "Print \(copies) test sheets?" }
+        guard document != nil else { return "Print one test sheet?" }
         let count = selectedPages.count * copies
         return count == 1 ? "Print 1 page?" : "Print \(count) pages?"
     }
@@ -416,11 +545,11 @@ struct PrintDesk: View {
         do {
             guard !host.isEmpty, let p = Int(port), (1...65535).contains(p) else { throw PrintError.message("Enter a valid address and port.") }
             let name = profileName.isEmpty ? host : profileName
-            let old = profiles.first { $0.name == name && $0.host == host && $0.path == path && $0.port == port && $0.wire == wire && $0.transport == transport.rawValue && $0.username == username }
+            let old = profiles.first { $0.id == editingProfileID } ?? profiles.first { $0.name == name && $0.host == host && $0.path == path && $0.port == port && $0.wire == wire && $0.transport == transport.rawValue && $0.username == username }
             let profile = SavedPrinter(id: old?.id ?? UUID(), paper:sheet.paper, resolution:dpi, name:name, host:host, port:port, path:path, transport:transport.rawValue, auth:auth.rawValue, username:username, fingerprint:pin, format:format.rawValue, driver:driver, wire:wire)
             if remembered && auth != .none && !password.isEmpty { try LocalStore.savePassword(password, profile.id.uuidString) } else { LocalStore.removePassword(profile.id.uuidString) }
             profiles.removeAll { $0.id == profile.id }; profiles.insert(profile, at:0); LocalStore.write(profiles, "profiles")
-            preferred = profile.id.uuidString; profileName = name; status = "Printer saved"; failed = false
+            preferred = profile.id.uuidString; profileName = name; status = "Printer saved"; failed = false; showEditor = false; editingProfileID = nil
         } catch { showError(error) }
     }
     private func load(_ p: SavedPrinter) {
@@ -430,20 +559,43 @@ struct PrintDesk: View {
         transport = PrinterProtocol(rawValue:p.transport) ?? .ipps; auth = Authentication(rawValue:p.auth) ?? .none
         format = PrintFormat(rawValue:p.format) ?? .octet; driver = p.driver; username = p.username; pin = p.fingerprint
         let saved = LocalStore.password(p.id.uuidString); password = saved ?? ""; remembered = saved != nil; credentialEndpoint = endpoint
-        allowPlain = false; job = nil; status = "Printer selected"; failed = false
+        allowPlain = false; job = nil; trackedQueue = nil; trackedRecord = nil; status = "Printer selected"; failed = false
+    }
+    private func probeIPPS() {
+        guard !busy, wire == "IPP / IPPS", transport == .ipp, credentialEndpoint.isEmpty || credentialEndpoint == endpoint else { return }
+        // Read-only probe, without credentials or a TLS trust bypass. Does not edit the profile.
+        let probe = PrinterConfiguration(host: host, port: Int(port) ?? 0, path: path, transport: .ipps,
+            auth: .none, username: "", password: "", allowPlain: false, fingerprint: "", format: format)
+        busy = true; failed = false; status = "Checking encrypted IPPS…"; detail = ""
+        Task { @MainActor in
+            defer { busy = false }
+            do {
+                let response = try await IPPClient.send(probe, operation: .getPrinterAttributes)
+                detail = response.explanation
+                status = response.accepted ? "Encrypted queue responded. Edit printer to select IPPS if appropriate." : "Encrypted queue rejected the anonymous query. Check server configuration."
+            } catch { showError(error) }
+        }
     }
     private func findQueues() {
         guard credentialEndpoint.isEmpty || credentialEndpoint == endpoint else { showError(PrintError.message("Clear or re-enter credentials for this endpoint.")); return }
         let c = config("/")
+        let originalEndpoint = endpoint
+        queueLookupMessage = "Looking for shared queues…"
         busy = true; queueResults = []
         Task { @MainActor in
             defer { busy = false }
             do {
                 let r = try await IPPClient.send(c,operation:.getPrinters)
+                guard originalEndpoint == endpoint else { return }
                 guard r.accepted else { throw PrintError.message(r.explanation) }
                 queueResults = Array(Set(r.values("printer-uri-supported").compactMap { URLComponents(string:$0)?.path }.filter { !$0.isEmpty && $0 != "/" })).sorted()
                 status = queueResults.isEmpty ? "No advertised queues; enter path manually" : "Found \(queueResults.count) queues"
-            } catch { showError(error) }
+                queueLookupMessage = status
+            } catch {
+                guard originalEndpoint == endpoint else { return }
+                queueLookupMessage = error.localizedDescription
+                showError(error)
+            }
         }
     }
     #if !PRINT_SHARE
@@ -465,12 +617,18 @@ struct PrintDesk: View {
         }
     }
     #endif
-    private func record(_ state: String, name: String, pages: Int) {
+    @discardableResult private func record(_ state: String, name: String, pages: Int) -> UUID {
         let entry = PrintRecord(name:name,pages:pages,status:state,printer:profileName.isEmpty ? host : profileName,
                                 selection:selectedPages.sorted(),copies:copies,test:document == nil)
         trackedRecord = entry.id
         history.insert(entry,at:0)
         history = Array(history.prefix(100)); LocalStore.write(history,"history")
+        return entry.id
+    }
+    private func recordResult(_ state: String, id: UUID?, name: String, pages: Int) {
+        if let id, let index = history.firstIndex(where: { $0.id == id }) {
+            history[index].status = state; LocalStore.write(history,"history")
+        } else { record(state,name:name,pages:pages) }
     }
     private func showError(_ error: Error) {
         failed = true
@@ -480,9 +638,18 @@ struct PrintDesk: View {
 
     private func send(_ operation: IPPOperation) {
         guard !busy else { return }
-        if operation == .printJob || operation == .validateJob {
-            guard driver != "Choose driver" else { showError(PrintError.message("Select a compatible driver or use system AirPrint.")); return }
+        if operation == .cancelJob {
+            // Cancel only a freshly disambiguated, printer-scoped queue entry.
+            showError(PrintError.message("Use the Live print queue to cancel a verified job.")); return
         }
+        if operation == .getJobAttributes {
+            guard job != nil, trackedQueue == self.config().queueIdentity else { showError(PrintError.message("Printer configuration changed. Refresh the live queue.")); return }
+        }
+        if operation == .printJob || operation == .validateJob {
+            guard ["Direct PDF","Brother raster","PCL 5 monochrome","PostScript","PWG Raster","Apple Raster (URF)"].contains(driver) else { showError(PrintError.message("Select a compatible driver or use system AirPrint.")); return }
+            guard driver != "Brother raster" || format == .octet || format == .raw else { showError(PrintError.message("Brother raster requires CUPS raw or binary MIME. Verify your printer language.")); return }
+        }
+        if operation == .printJob && document == nil { selectedPages = [1]; copies = 1 }
         guard credentialEndpoint.isEmpty || credentialEndpoint == endpoint else { showError(PrintError.message("Clear or re-enter credentials for this endpoint.")); return }
         let formats: [String:PrintFormat] = ["Direct PDF":.pdf,"PostScript":.postscript,"PCL 5 monochrome":.pcl,"PWG Raster":.pwg,"Apple Raster (URF)":.urf]
         let selectedFormat = formats[driver] ?? format
@@ -501,9 +668,11 @@ struct PrintDesk: View {
         let title = document == nil ? "Test page" : filename
         let total = pages.count * count
         busy = true; failed = false; detail = ""
-        status = operation == .printJob ? "Preparing pages…" : "Contacting printer…"
+        status = operation == .printJob ? "Preparing" : "Contacting printer…"
         Task { @MainActor in
             defer { busy = false }
+            var sending = false
+            var submissionID: UUID?
             do {
                 if connectionMode == "IPP / IPPS" { _ = try config.validated() }
                 else {
@@ -517,37 +686,60 @@ struct PrintDesk: View {
                 }
                 var stream: Data?
                 if operation == .printJob {
-                    job = nil
+                    job = nil; trackedQueue = nil; trackedRecord = nil
                     stream = try await Task.detached(priority:.userInitiated) {
                         try Raster.render(input,dpi:resolution,sheet:layout,economy:save,pages:pages,copies:count,language:mode)
                     }.value
-                    status = "Sending print job…"
+                    guard let stream, !stream.isEmpty else { throw PrintError.message("Empty printer-ready payload.") }
+                    guard config.queueIdentity == self.config().queueIdentity else { throw PrintError.message("Printer configuration changed. Confirm printer again.") }
+                    status = "Sending"; sending = true
+                    submissionID = record(status,name:title,pages:total)
                 }
                 if connectionMode != "IPP / IPPS", let stream {
                     try await Task.detached {
                         try SocketPrint.submit(host:config.host,port:config.port,queue:config.path,lpr:connectionMode == "LPR / LPD",data:stream)
                     }.value
-                    status = "Sent • check printer"; record(status,name:title,pages:total); return
+                    if connectionMode == "LPR / LPD" {
+                        status = "Accepted • LPD acknowledged job"; lastOutcomeUnknown = false
+                    } else {
+                        // RAW socket completion only confirms local transport processing.
+                        status = "Unknown outcome • RAW has no job acknowledgement"; lastOutcomeUnknown = true
+                        detail = "Check the physical printer or its queue before sending another job."
+                    }
+                    recordResult(status,id:submissionID,name:title,pages:total); return
                 }
                 let response = try await IPPClient.send(config,operation:operation,jobID:job,document:stream)
                 detail = response.explanation
-                guard response.accepted else { failed = true; status = "Request rejected"; if operation == .printJob { record(status,name:title,pages:total) }; return }
+                guard response.accepted else { failed = true; status = "Failed • request rejected"; if operation == .printJob { lastOutcomeUnknown = false; recordResult(status,id:submissionID,name:title,pages:total) }; return }
                 switch operation {
                 case .getPrinterAttributes, .getPrinters:
                     status = "Queue responded"
                     suggestedDriver = DriverCatalog.recommend(formats:response.values("document-format-supported"),model:response.values("printer-make-and-model").first ?? "")
                 case .validateJob: status = "Settings accepted"
                 case .printJob:
-                    job = response.jobID
-                    status = "Job accepted • check the printer"
-                    record(status,name:title,pages:total)
+                    guard let id = response.jobID, id > 0 else { throw PrintError.message("Print response did not identify an accepted job.") }
+                    guard config.queueIdentity == self.config().queueIdentity else { throw PrintError.message("Printer configuration changed during submission.") }
+                    job = id; trackedQueue = config.queueIdentity; lastOutcomeUnknown = false
+                    status = "Accepted • check the printer"
+                    recordResult(status,id:submissionID,name:title,pages:total)
+                case .getJobs, .cancelJob:
+                    status = "Queue operation accepted"
                 case .getJobAttributes:
-                    status = response.jobState ?? "Job queried"
+                    guard trackedQueue == config.queueIdentity, config.queueIdentity == self.config().queueIdentity else { throw PrintError.message("Printer configuration changed. Refresh the live queue.") }
+                    status = response.jobState ?? "Unknown outcome • job state not supplied"
                     if let i = history.firstIndex(where: { $0.id == trackedRecord }) {
                         history[i].status = status; LocalStore.write(history,"history")
                     }
                 }
-            } catch { showError(error); if operation == .printJob { record("Failed / outcome unknown",name:title,pages:total) } }
+            } catch {
+                if operation == .printJob {
+                    failed = true
+                    status = sending ? "Unknown outcome" : "Failed • job not sent"
+                    if sending { lastOutcomeUnknown = true }
+                    detail = error.localizedDescription + (sending ? "\nCheck the printer or live queue before retrying. No automatic retry was attempted." : "")
+                    recordResult(status,id:submissionID,name:title,pages:total)
+                } else { showError(error) }
+            }
         }
     }
 }

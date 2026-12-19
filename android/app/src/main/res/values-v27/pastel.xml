@@ -1,0 +1,6 @@
+<resources>
+    <style name="WifiPrinterTheme" parent="WifiPrinterLightBase">
+        <item name="android:navigationBarColor">@color/pastel_background</item>
+        <item name="android:windowLightNavigationBar">true</item>
+    </style>
+</resources>

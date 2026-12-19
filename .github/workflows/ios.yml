@@ -3,7 +3,18 @@ on:
   push:
     branches: [main]
     paths: ['ios/**', 'tests/**', 'scripts/**', '.github/workflows/ios.yml']
+  pull_request:
+    branches: [main]
+    paths:
+      - 'ios/**'
+      - 'android/**'
+      - 'tests/**'
+      - 'scripts/**'
+      - '.github/workflows/**'
   workflow_dispatch:
+concurrency:
+  group: ios-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 permissions:
   contents: read
 jobs:
@@ -12,14 +23,16 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - run: bash tests/test-driver.sh
+      - run: bash tests/test-payload.sh
       - run: sudo apt-get update && sudo apt-get install -y libcups2-dev && python3 tests/test-gray.py
       - run: swift test --package-path ios
   ios:
-    runs-on: macos-26
-    timeout-minutes: 20
+    runs-on: macos-15
+    timeout-minutes: 35
     steps:
       - uses: actions/checkout@v4
       - run: bash tests/test-driver.sh
+      - run: bash tests/test-payload.sh
       - run: swift test --package-path ios
       - name: Build for iPhone
         run: |
@@ -27,14 +40,29 @@ jobs:
           brew install xcodegen
           cd ios
           xcodegen generate
+          xcodebuild -project PrintConf.xcodeproj -scheme PrintConf -configuration Debug -destination 'generic/platform=iOS Simulator' -derivedDataPath simulator-build CODE_SIGN_IDENTITY=- build
+          device=$(xcrun simctl list devices available -j | python3 ../scripts/select-simulator.py)
+          xcrun simctl boot "$device"
+          trap 'xcrun simctl shutdown "$device" || true' EXIT
+          xcrun simctl bootstatus "$device" -b
+          xcrun simctl install "$device" simulator-build/Build/Products/Debug-iphonesimulator/PrintConf.app
+          xcrun simctl launch "$device" com.mbaniya.PrintConf
+          sleep 5
+          xcrun simctl spawn "$device" launchctl list | grep -E '^[0-9]+[[:space:]].*com[.]mbaniya[.]PrintConf'
+          xcrun simctl terminate "$device" com.mbaniya.PrintConf
+          xcodebuild -project PrintConf.xcodeproj -scheme PrintConf -configuration Debug -destination "platform=iOS Simulator,id=$device" -derivedDataPath simulator-build -parallel-testing-enabled NO CODE_SIGN_IDENTITY=- test
           xcodebuild -project PrintConf.xcodeproj -scheme PrintConf -configuration Release -destination 'generic/platform=iOS' -derivedDataPath build CODE_SIGNING_ALLOWED=NO build
           mkdir Payload
           cp -R build/Build/Products/Release-iphoneos/PrintConf.app Payload/
           test -x Payload/PrintConf.app/PrintConf
           python3 ../scripts/check-ipa.py Payload/PrintConf.app
           zip -qr WiFi-Printer-iOS-unsigned.ipa Payload
+          shasum -a 256 WiFi-Printer-iOS-unsigned.ipa > WiFi-Printer-iOS-unsigned.ipa.sha256
+          shasum -a 256 -c WiFi-Printer-iOS-unsigned.ipa.sha256
       - uses: actions/upload-artifact@v4
         with:
           name: WiFi-Printer-iOS-unsigned
-          path: ios/WiFi-Printer-iOS-unsigned.ipa
+          path: |
+            ios/WiFi-Printer-iOS-unsigned.ipa
+            ios/WiFi-Printer-iOS-unsigned.ipa.sha256
           if-no-files-found: error

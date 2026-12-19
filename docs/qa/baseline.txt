@@ -1,0 +1,44 @@
+<temporary>/page-1.pbm
+<temporary>/page-2.pbm
+PASS: two-page Brother raster encode/decode round-trip
+PASS: CUPS decoded both PWG and URF pages byte for byte
+Android job options passed
+IPP queue grouping tests passed
+Raster PDF structural tests passed
+PASS op=2 valid accepted=true connections=1
+PASS op=2 consent accepted=false connections=0
+PASS op=2 redirect accepted=false connections=1
+PASS op=2 denied accepted=false connections=1
+PASS op=2 timeout accepted=false connections=1
+PASS op=2 wrongType accepted=false connections=1
+PASS op=2 id accepted=false connections=1
+PASS op=2 status accepted=false connections=1
+FAIL op=2 version accepted=true connections=1
+FAIL op=2 unfinished accepted=true connections=1
+FAIL op=2 prefix accepted=true connections=1
+PASS op=4 valid accepted=true connections=1
+PASS op=4 consent accepted=false connections=0
+PASS op=4 redirect accepted=false connections=1
+PASS op=4 denied accepted=false connections=1
+PASS op=4 timeout accepted=false connections=1
+PASS op=4 wrongType accepted=false connections=1
+PASS op=4 id accepted=false connections=1
+PASS op=4 status accepted=false connections=1
+FAIL op=4 version accepted=true connections=1
+FAIL op=4 unfinished accepted=true connections=1
+FAIL op=4 prefix accepted=true connections=1
+PASS op=8 valid accepted=true connections=1
+PASS op=8 consent accepted=false connections=0
+PASS op=8 redirect accepted=false connections=1
+PASS op=8 denied accepted=false connections=1
+PASS op=8 timeout accepted=false connections=1
+PASS op=8 wrongType accepted=false connections=1
+PASS op=8 id accepted=false connections=1
+PASS op=8 status accepted=false connections=1
+FAIL op=8 version accepted=true connections=1
+FAIL op=8 unfinished accepted=true connections=1
+FAIL op=8 prefix accepted=true connections=1
+PASS 2925 range combinations
+Exception in thread "main" java.lang.AssertionError: 9 mock cases failed
+	at org.wifiprinter.mobile.PrinterQA.main(PrinterQA.java:67)
+PASS actual JPEG PDF rendering, dimensions, page order and sampled colours

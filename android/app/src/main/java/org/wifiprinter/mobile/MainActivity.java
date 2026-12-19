@@ -18,26 +18,63 @@ public class MainActivity extends Activity {
     CheckBox rotate,economy;
     EditText nickname;
     TextView recent;
-    LinearLayout root, home, settings, jobs; TextView status,filename,history; ImageView preview;
+    LinearLayout root, home, settings, jobs, preferences, printerEditor, diagnostics;
+    final Map<String,Button> navigation=new LinkedHashMap<>(); TextView status,filename,history; ImageView preview;
     EditText host,port,path,user,password,copies,range; Spinner protocol,driver; CheckBox consent,remember,show,fit;
     byte[] input; String name="Test page"; boolean pdf; int pages=1, previewIndex=0; File source;
     final ExecutorService executor=Executors.newSingleThreadExecutor();
     boolean busy=false,loading=false; String credentialEndpoint="";
+    static final PrintAttempt.Gate printGate=new PrintAttempt.Gate();
+    PrintAttempt.Store printStore;
+    SharedPreferences printSafetyPrefs;
+    volatile String confirmedPrintTarget=""; // Local, noncredential destination details only.
+    TextView printSafety;
+    Button resolvePrint;
+    final Handler safetyHandler=new Handler(Looper.getMainLooper());
+    final Runnable refreshSafety=new Runnable(){public void run(){refreshPrintSafety();safetyHandler.postDelayed(this,1000);}};
     final List<NsdManager.DiscoveryListener> listeners=new ArrayList<>();
     @Override public void onCreate(Bundle b){super.onCreate(b);
         if(b!=null&&b.containsKey("capture"))capture=new File(new File(getCacheDir(),"camera"),b.getString("capture"));
-        root=new LinearLayout(this);root.setOrientation(1);root.setPadding(20,20,20,20);
-        TextView title=new TextView(this);title.setText("WiFi Printer");title.setTextSize(26);root.addView(title);
-        LinearLayout tabs=new LinearLayout(this);root.addView(tabs);
-        home=column();settings=column();jobs=column();
-        for(String t:new String[]{"Home","Printers","Jobs"}){Button x=new Button(this);x.setText(t);tabs.addView(x,new LinearLayout.LayoutParams(0,-2,1));x.setOnClickListener(v->tab(t));}
-        ScrollView scroll=new ScrollView(this);LinearLayout content=column();content.addView(home);content.addView(settings);content.addView(jobs);scroll.addView(content);root.addView(scroll,new LinearLayout.LayoutParams(-1,0,1));setContentView(root);
+        SharedPreferences safety=getSharedPreferences("print-safety",MODE_PRIVATE);printSafetyPrefs=safety;
+        printStore=new PrintAttempt.Store(){
+            public boolean pending(){return safety.getBoolean("pending",false);}
+            public boolean setPending(boolean value){
+                SharedPreferences.Editor edit=safety.edit().putBoolean("pending",value);
+                if(value)edit.putString("printer",confirmedPrintTarget);else edit.remove("printer");
+                return edit.commit();
+            }
+        };
+        root=new LinearLayout(this);root.setOrientation(LinearLayout.VERTICAL);root.setPadding(20,20,20,20);
+        TextView title=new TextView(this);title.setText("WiFi Printer");title.setTextSize(22);title.setTypeface(null,android.graphics.Typeface.BOLD);title.setTextColor(getColor(R.color.pastel_text));root.addView(title);
+        LinearLayout tabs=new LinearLayout(this);
+        home=column();settings=column();jobs=column();preferences=column();
+        for(String t:new String[]{"Home","Printers","History","Settings"}){Button x=new Button(this);x.setText(t);x.setAllCaps(false);x.setTextSize(12);x.setPadding(0,0,0,0);navigation.put(t,x);tabs.addView(x,new LinearLayout.LayoutParams(0,-2,1));x.setOnClickListener(v->tab(t));}
+        ScrollView scroll=new ScrollView(this);LinearLayout content=column();content.addView(home);content.addView(settings);content.addView(jobs);content.addView(preferences);scroll.addView(content);root.addView(scroll,new LinearLayout.LayoutParams(-1,0,1));root.addView(tabs);setContentView(root);
         if(Build.VERSION.SDK_INT>=35)root.setOnApplyWindowInsetsListener((v,insets)->{
             Insets edges=insets.getInsets(WindowInsets.Type.systemBars()|WindowInsets.Type.displayCutout()|WindowInsets.Type.ime());
             v.setPadding(20+edges.left,20+edges.top,20+edges.right,20+edges.bottom);return insets;
         });
-        status=label(home,"Choose a document or configure a printer.");recent=label(home,getPreferences(0).getString("jobs","No recent jobs").split("\n\n")[0]);
+        status=label(home,"Choose a document or configure a printer.");status.setBackground(card(R.color.pastel_selected));status.setPadding(18,18,18,18);recent=label(home,getPreferences(0).getString("jobs","No recent jobs").split("\n\n")[0]);
+        printSafety=label(home,"");
+        resolvePrint=new Button(this);resolvePrint.setText("I checked the printer / allow a new print");
+        resolvePrint.setAllCaps(false);home.addView(resolvePrint);
+        resolvePrint.setOnClickListener(v->new AlertDialog.Builder(this).setTitle("Unknown outcome")
+            .setMessage("An earlier job may already have reached the printer. Verify the printer output and queue, and cancel any unwanted job before enabling another submission. This does not resend anything.")
+            .setNegativeButton("Keep blocked",null).setPositiveButton("I checked",(d,w)->{
+                if(printGate.acknowledgeUnknown(printStore))status.setText("New printing enabled. No job was resent.");
+                refreshPrintSafety();
+            }).show());
+        button(home,"Check printer queue",this::liveQueue);
+        refreshPrintSafety();
         filename=label(home,name);
+        label(home,"Document tools");
+        LinearLayout first=new LinearLayout(this),second=new LinearLayout(this);home.addView(first);home.addView(second);
+        tool(first,"Scan & library",R.color.pastel_mint,()->startActivity(new Intent(this,ScanActivity.class)));
+        tool(first,"Image tools",R.color.pastel_blue,()->startActivity(new Intent(this,DocumentToolsActivity.class)));
+        tool(second,"PDF tools",R.color.pastel_peach,()->startActivity(new Intent(this,PDFToolsActivity.class)));
+        tool(second,"Extract text & OCR",R.color.pastel_selected,()->startActivity(new Intent(this,OCRActivity.class)));
+        button(home,"Batch image tools",()->startActivity(new Intent(this,BatchActivity.class)));
+        label(home,"Print a document");
         button(home,"Capture document with camera",this::camera);
         button(home,"Choose PDF or photo",()->{Intent i=new Intent(Intent.ACTION_OPEN_DOCUMENT);i.setType("*/*");i.putExtra(Intent.EXTRA_MIME_TYPES,new String[]{"application/pdf","image/*"});i.addCategory(Intent.CATEGORY_OPENABLE);startActivityForResult(i,1);});
         button(home,"Use test page",()->{if(source!=null)source.delete();input=null;name="Test page";pdf=false;pages=1;previewIndex=0;range.setText("");updatePreview();});
@@ -58,25 +95,34 @@ public class MainActivity extends Activity {
             public void onNothingSelected(AdapterView<?> p){}
             public void onItemSelected(AdapterView<?> p,View v,int pos,long id){updatePreview();}
         });
-        button(home,"Print via configured printer",()->submit(true,false));button(home,"Android system printing",this::systemPrint);
-        button(settings,"Saved printers",()->chooseProfile(false));button(settings,"New printer",this::newPrinter);
+        button(home,"Print via configured printer",()->submit(true,false));label(preferences,"Advanced printing");button(preferences,"Android system printing fallback",this::systemPrint);
+        label(preferences,"Documents are processed locally. Prefer encrypted IPPS; unencrypted connections require approval.");
+        label(settings,"Manage printers");button(settings,"Saved printers",()->chooseProfile(false));button(settings,"Add printer",this::newPrinter);
+        button(settings,"Edit selected printer",()->printerEditor.setVisibility(View.VISIBLE));
         button(settings,"Remove a saved printer",()->chooseProfile(true));
         button(settings,"Discover advertised printers",this::discover);
         button(settings,"Connect USB printer · OTG",()->pickDirect(true));
         button(settings,"Choose paired Bluetooth SPP printer",()->pickDirect(false));
-        nickname=field(settings,"Printer name","");
-        host=field(settings,"Local printer / router IP or hostname","");port=field(settings,"Port","631");port.setInputType(2);
-        path=field(settings,"Queue path / LPD queue","/ipp/print");protocol=spinner(settings,new String[]{"IPP","IPPS","RAW 9100","LPR / LPD","USB OTG","Bluetooth Classic SPP"});
-        driver=spinner(settings,new String[]{"Direct PDF","Brother raster (CUPS raw)","Brother raster (binary)","PCL 5 monochrome","PostScript","Choose driver","PWG Raster","Apple Raster (URF)"});driver.setSelection(5);
-        user=field(settings,"Printer username","");password=field(settings,"Printer password","");password.setInputType(129);
-        show=new CheckBox(this);show.setText("Show password");settings.addView(show);show.setOnCheckedChangeListener((v,c)->password.setInputType(c?145:129));
-        remember=new CheckBox(this);remember.setText("Remember password securely");settings.addView(remember);
-        consent=new CheckBox(this);consent.setText("Allow unencrypted connection on trusted Wi-Fi");settings.addView(consent);
-        button(settings,"Save settings",this::save);button(settings,"Check connection",()->submit(false,false));button(settings,"Find shared CUPS queues",()->submit(false,true));
-        button(settings,"Validate IPP settings",()->submit(false,false,true));
-        label(settings,"Choose a print language supported by the printer. USB and Bluetooth require a compatible raw printer. IPP offers duplex and colour with Direct PDF.");
+        printerEditor=column();settings.addView(printerEditor);printerEditor.setVisibility(View.GONE);
+        nickname=field(printerEditor,"Printer name","");
+        host=field(printerEditor,"Local printer / router IP or hostname","");port=field(printerEditor,"Port","631");port.setInputType(2);
+        path=field(printerEditor,"Queue path / LPD queue","/ipp/print");protocol=spinner(printerEditor,new String[]{"IPP","IPPS","RAW 9100","LPR / LPD","USB OTG","Bluetooth Classic SPP"});
+        driver=spinner(printerEditor,new String[]{"Direct PDF","Brother raster (CUPS raw)","Brother raster (binary)","PCL 5 monochrome","PostScript","Choose driver","PWG Raster","Apple Raster (URF)"});driver.setSelection(5);
+        user=field(printerEditor,"Printer username","");password=field(printerEditor,"Printer password","");password.setInputType(129);
+        show=new CheckBox(this);show.setText("Show password");printerEditor.addView(show);show.setOnCheckedChangeListener((v,c)->password.setInputType(c?145:129));
+        remember=new CheckBox(this);remember.setText("Remember password securely");printerEditor.addView(remember);
+        consent=new CheckBox(this);consent.setText("Allow unencrypted connection on trusted Wi-Fi");printerEditor.addView(consent);
+        button(printerEditor,"Save settings",this::save);button(printerEditor,"Close editor",()->printerEditor.setVisibility(View.GONE));
+        button(settings,"Approve legacy connection / edit",()->printerEditor.setVisibility(View.VISIBLE));
+        button(settings,"Advanced diagnostics",()->diagnostics.setVisibility(diagnostics.getVisibility()==View.VISIBLE?View.GONE:View.VISIBLE));
+        diagnostics=column();settings.addView(diagnostics);diagnostics.setVisibility(View.GONE);
+        button(diagnostics,"Check connection",()->submit(false,false));button(diagnostics,"Find shared CUPS queues",()->submit(false,true));
+        button(diagnostics,"Validate IPP settings",()->submit(false,false,true));
+        button(diagnostics,"Probe encrypted IPPS",this::probeIPPS);
+        button(settings,"Live print queue",this::liveQueue);
+        label(printerEditor,"Choose a print language supported by the printer. USB and Bluetooth require a compatible raw printer. IPP offers duplex and colour with Direct PDF.");
         history=label(jobs,getPreferences(0).getString("jobs","No jobs"));button(jobs,"Clear history",()->{getPreferences(0).edit().remove("jobs").apply();history.setText("No jobs");recent.setText("No recent jobs");});
-        label(jobs,"WiFi Printer 0.2.0 · build 5");
+        try{android.content.pm.PackageInfo info=getPackageManager().getPackageInfo(getPackageName(),0);label(jobs,"WiFi Printer "+info.versionName+" · build "+info.versionCode);}catch(android.content.pm.PackageManager.NameNotFoundException ignored){}
         restore();
         android.text.TextWatcher watcher=new android.text.TextWatcher(){public void beforeTextChanged(CharSequence s,int st,int c,int a){}public void onTextChanged(CharSequence s,int st,int before,int count){if(!loading&&!credentialEndpoint.equals(endpoint())){clearLogin();}}public void afterTextChanged(android.text.Editable e){}};
         for(EditText f:new EditText[]{host,port,path,user})f.addTextChangedListener(watcher);
@@ -110,12 +156,17 @@ public class MainActivity extends Activity {
         sides.setVisibility(d==0&&m<2?View.VISIBLE:View.GONE);
         color.setVisibility(sides.getVisibility());
     }
-    LinearLayout column(){LinearLayout l=new LinearLayout(this);l.setOrientation(1);return l;}
+    LinearLayout column(){LinearLayout l=new LinearLayout(this);l.setOrientation(LinearLayout.VERTICAL);return l;}
     TextView label(LinearLayout l,String s){TextView v=new TextView(this);v.setText(s);v.setPadding(0,10,0,10);l.addView(v);return v;}
     EditText field(LinearLayout l,String hint,String value){EditText v=new EditText(this);v.setSingleLine(true);v.setHint(hint);v.setText(value);l.addView(v);return v;}
     Spinner spinner(LinearLayout l,String[] options){Spinner s=new Spinner(this);s.setAdapter(new ArrayAdapter<String>(this,android.R.layout.simple_spinner_dropdown_item,options));l.addView(s);return s;}
-    void button(LinearLayout l,String text,Runnable r){Button b=new Button(this);b.setText(text);l.addView(b);b.setOnClickListener(v->r.run());}
-    void tab(String t){if(show!=null)show.setChecked(false);home.setVisibility(t.equals("Home")?View.VISIBLE:View.GONE);settings.setVisibility(t.equals("Printers")?View.VISIBLE:View.GONE);jobs.setVisibility(t.equals("Jobs")?View.VISIBLE:View.GONE);}
+    android.graphics.drawable.GradientDrawable card(int color){android.graphics.drawable.GradientDrawable d=new android.graphics.drawable.GradientDrawable();d.setColor(getColor(color));d.setCornerRadius(14*getResources().getDisplayMetrics().density);return d;}
+    void tool(LinearLayout row,String title,int colour,Runnable action){
+        Button b=new Button(this);b.setText(title);b.setAllCaps(false);b.setTextSize(14);b.setTextColor(getColor(R.color.pastel_text));b.setBackgroundTintList(android.content.res.ColorStateList.valueOf(getColor(colour)));
+        b.setMinHeight((int)(76*getResources().getDisplayMetrics().density));LinearLayout.LayoutParams lp=new LinearLayout.LayoutParams(0,-2,1);lp.setMargins(4,4,4,4);row.addView(b,lp);b.setOnClickListener(v->action.run());
+    }
+    void button(LinearLayout l,String text,Runnable r){Button b=new Button(this);b.setText(text);b.setAllCaps(false);b.setTextSize(14);l.addView(b);b.setOnClickListener(v->r.run());}
+    void tab(String t){for(Map.Entry<String,Button> e:navigation.entrySet()){e.getValue().setBackgroundTintList(android.content.res.ColorStateList.valueOf(getColor(e.getKey().equals(t)?R.color.pastel_selected:R.color.pastel_surface)));}if(show!=null)show.setChecked(false);home.setVisibility(t.equals("Home")?View.VISIBLE:View.GONE);settings.setVisibility(t.equals("Printers")?View.VISIBLE:View.GONE);jobs.setVisibility(t.equals("History")?View.VISIBLE:View.GONE);preferences.setVisibility(t.equals("Settings")?View.VISIBLE:View.GONE);}
     String val(EditText t){return t.getText().toString().trim();}String endpoint(){return val(host)+"|"+val(port)+"|"+val(path)+"|"+protocol.getSelectedItemPosition()+"|"+val(user);}
     String active="";
     int lastProtocol=-1;
@@ -159,7 +210,7 @@ public class MainActivity extends Activity {
             }).show();
         }).setNegativeButton("Cancel",null).show();
     }
-    void newPrinter(){restore(UUID.randomUUID().toString());status.setText("Configure a new printer");}
+    void newPrinter(){restore(UUID.randomUUID().toString());printerEditor.setVisibility(View.VISIBLE);status.setText("Configure a new printer");}
     void save(){
         try{
             if(val(host).isEmpty())throw new IOException("Enter a printer address.");
@@ -175,7 +226,7 @@ public class MainActivity extends Activity {
               .putString(k+"host",val(host)).putString(k+"port",val(port)).putString(k+"path",val(path))
               .putString(k+"user",val(user)).putInt(k+"protocol",protocol.getSelectedItemPosition())
               .putInt(k+"driver",driver.getSelectedItemPosition()).putInt(k+"paper",paper.getSelectedItemPosition()).apply();
-            active=id;status.setText("Saved · "+val(nickname)+" "+val(host));toast("Saved locally");
+            active=id;status.setText("Saved · "+val(nickname)+" "+val(host));printerEditor.setVisibility(View.GONE);toast("Saved locally");
         }catch(Exception e){toast(e.getMessage());}
     }
     void clearLogin(){
@@ -210,7 +261,25 @@ public class MainActivity extends Activity {
         if(capture!=null)saved.putString("capture",capture.getName());
         super.onSaveInstanceState(saved);
     }
-    @Override protected void onPause(){show.setChecked(false);super.onPause();}
+    @Override protected void onResume(){super.onResume();safetyHandler.removeCallbacks(refreshSafety);safetyHandler.post(refreshSafety);
+        if(history!=null){String saved=getPreferences(0).getString("jobs","No jobs");history.setText(saved);recent.setText(saved.split("\n\n")[0]);}}
+    @Override protected void onPause(){safetyHandler.removeCallbacks(refreshSafety);show.setChecked(false);super.onPause();}
+    void refreshPrintSafety(){
+        if(printSafety==null||resolvePrint==null||printStore==null)return;
+        PrintAttempt.State state=printGate.visible(printStore);
+        printSafety.setVisibility(state==null?View.GONE:View.VISIBLE);
+        resolvePrint.setVisibility(state==PrintAttempt.State.UNKNOWN?View.VISIBLE:View.GONE);
+        if(state!=null){
+            String printer=printSafetyPrefs.getString("printer","");
+            printSafety.setText(PrintAttempt.describe(state)+(state==PrintAttempt.State.UNKNOWN&&!printer.isEmpty()?"\nEarlier job destination: "+printer:""));
+        }
+    }
+    boolean canStartPrint(){
+        if(printGate.available(printStore))return true;
+        refreshPrintSafety();tab("Home");
+        toast("A print is in progress or its outcome is unknown. Check the printer before printing again.");
+        return false;
+    }
     void toast(String s){Toast.makeText(this,s==null?"Error":s,Toast.LENGTH_LONG).show();}
     @Override protected void onActivityResult(int r,int c,Intent i){super.onActivityResult(r,c,i);if(r==1&&c==RESULT_OK&&i!=null)load(i.getData());
         if(r==2&&capture!=null){if(c==RESULT_OK)load(Uri.fromFile(capture));capture.delete();capture=null;}}
@@ -311,7 +380,9 @@ public class MainActivity extends Activity {
                 }
                 ByteArrayOutputStream bytes=new ByteArrayOutputStream();out.writeTo(bytes);
                 if(bytes.size()>48*1024*1024)throw new IOException("Job too large");
-                return bytes.toByteArray();
+                byte[] data=bytes.toByteArray();
+                verifyPdf(data,selected.length*count,w,h);
+                return data;
             }finally{out.close();}
         }
         boolean gray=mode==6||mode==7, standard=mode==3||mode==4;
@@ -339,14 +410,91 @@ public class MainActivity extends Activity {
                     !Brother.page(handle,bits,ht,stride,300,layout.paper,layout.economy))throw new IOException("Raster encoding failed");
                 if((standard?out.size():f.length())>48*1024*1024)throw new IOException("Job too large. Split the file.");
             }
-            if(standard)return out.toByteArray();
+            if(standard){
+                byte[] data=out.toByteArray();
+                StandardRaster.validate(data,w,ht,stride,mode,layout,selected.length*count);
+                return data;
+            }
             boolean ok=Brother.finish(handle);handle=0;if(!ok)throw new IOException("Cannot finish job");
             try(FileInputStream in=new FileInputStream(f)){return Transport.read(in,48*1024*1024);}
         }finally{if(handle!=0)Brother.cancel(handle);if(f!=null)f.delete();}
     }
+    void verifyPdf(byte[] data,int expectedPages,int width,int height)throws IOException{
+        if(data.length<8||!new String(data,0,5,java.nio.charset.StandardCharsets.US_ASCII).equals("%PDF-"))
+            throw new IOException("Invalid generated PDF header");
+        File check=File.createTempFile("preflight",".pdf",getCacheDir());
+        try{
+            try(FileOutputStream file=new FileOutputStream(check)){file.write(data);}
+            try(PdfRenderer renderer=new PdfRenderer(ParcelFileDescriptor.open(check,ParcelFileDescriptor.MODE_READ_ONLY))){
+                if(renderer.getPageCount()!=expectedPages)throw new IOException("Invalid generated PDF page count");
+                for(int i=0;i<expectedPages;i++)try(PdfRenderer.Page page=renderer.openPage(i)){
+                    if(page.getWidth()!=width||page.getHeight()!=height)throw new IOException("Invalid generated PDF page dimensions");
+                }
+            }
+        }finally{check.delete();}
+    }
+    void probeIPPS(){
+        if(busy)return;
+        try{
+            final String h=val(host),q=val(path);final int p=Integer.parseInt(val(port));
+            if(protocol.getSelectedItemPosition()!=0||h.isEmpty()||p<1||p>65535)throw new IOException("Select an IPP printer first.");
+            final JobOptions opts=options();busy=true;enable(root,false);status.setText("Checking encrypted IPPS…");
+            executor.execute(()->{
+                try{
+                    // Anonymous read-only request over system-verified TLS. Do not change settings.
+                    Transport.ipp(h,p,q,true,"","","",null,11,false,opts);
+                    runOnUiThread(()->{if(!isDestroyed())done("Encrypted queue responded. Select IPPS in printer setup if appropriate.",false,"",0);});
+                }catch(Exception e){runOnUiThread(()->{if(!isDestroyed())done("Encrypted probe unsuccessful · "+e.getMessage(),false,"",0);});}
+            });
+        }catch(Exception e){toast(e.getMessage());}
+    }
+    void liveQueue(){
+        if(busy)return;
+        try{
+            final String h=val(host),q=val(path),u=val(user),pw=password.getText().toString();
+            final int p=Integer.parseInt(val(port)),mode=protocol.getSelectedItemPosition();
+            final boolean allow=consent.isChecked(); final String target=endpoint(); final JobOptions opts=options();
+            if(mode>1)throw new IOException("Live queues require IPP or IPPS.");
+            if(h.isEmpty()||p<1||p>65535||!target.equals(credentialEndpoint))throw new IOException("Check printer address and login.");
+            if(mode==0&&!allow)throw new IOException("Approve this unencrypted connection first.");
+            busy=true;enable(root,false);status.setText("Reading print queue…");
+            executor.execute(()->{
+                try{
+                    List<IppJobs.Entry> entries=IppJobs.parse(Transport.ipp(h,p,q,mode==1,u,pw,"",null,10,allow,opts));
+                    runOnUiThread(()->{
+                        if(isDestroyed())return;
+                        done("Queue responded",false,"",0);
+                        String[] labels=entries.stream().map(IppJobs.Entry::label).toArray(String[]::new);
+                        AlertDialog.Builder dialog=new AlertDialog.Builder(this).setTitle("My active print jobs")
+                            .setNegativeButton("Close",null).setNeutralButton("Refresh",(d,w)->liveQueue());
+                        if(entries.isEmpty())dialog.setMessage("No active jobs returned. Some servers restrict queue access.");
+                        else dialog.setItems(labels,(d,w)->{
+                            IppJobs.Entry item=entries.get(w);
+                            if(!item.cancellable()){toast("This job cannot be canceled.");return;}
+                            new AlertDialog.Builder(this).setTitle("Cancel job #"+item.id+"?")
+                                .setMessage("Pages already buffered by the printer may still print.")
+                                .setNegativeButton("Keep job",null).setPositiveButton("Cancel job",(confirm,which)->{
+                                    if(busy||printGate.visible(printStore)==PrintAttempt.State.PREPARING||printGate.visible(printStore)==PrintAttempt.State.SENDING||!target.equals(endpoint())||!target.equals(credentialEndpoint)
+                                       ||!pw.equals(password.getText().toString())||allow!=consent.isChecked()){
+                                        toast("Connection changed. Refresh the queue.");return;
+                                    }
+                                    busy=true;enable(root,false);status.setText("Requesting cancellation…");
+                                    executor.execute(()->{
+                                        try{Transport.ipp(h,p,q,mode==1,u,pw,"",null,8,allow,opts,item.id);
+                                            runOnUiThread(()->{if(!isDestroyed()){done("Cancellation accepted. Check printer.",false,"",0);liveQueue();}});
+                                        }catch(Exception e){runOnUiThread(()->{if(!isDestroyed())done(e instanceof Transport.UncertainOutcome?"Cancellation outcome unknown · Check the printer and refresh the queue before trying again.":"Cancellation rejected or not sent · "+e.getMessage(),false,"",0);});}
+                                    });
+                                }).show();
+                        });
+                        dialog.show();
+                    });
+                }catch(Exception e){runOnUiThread(()->{if(!isDestroyed())done("Queue unavailable · "+e.getMessage(),false,"",0);});}
+            });
+        }catch(Exception e){toast(e.getMessage());}
+    }
     void submit(boolean print,boolean queues){ submit(print,queues,false); }
     void submit(boolean print,boolean queues,boolean validate){
-        if(busy)return;
+        if(busy||print&&!canStartPrint())return;
         try{
             String h=val(host),q=val(path),u=val(user),pw=password.getText().toString();
             int p=Integer.parseInt(val(port)),mode=protocol.getSelectedItemPosition(),lang=driver.getSelectedItemPosition();
@@ -354,7 +502,7 @@ public class MainActivity extends Activity {
             if(p<1||p>65535||h.isEmpty())throw new IOException("Check printer address and port.");
             if(!endpoint().equals(credentialEndpoint))throw new IOException("Re-enter login details for this printer.");
             if(mode!=1&&mode<4&&!allow)throw new IOException("Allow unencrypted printing only on trusted Wi-Fi.");
-            int[] selection=print?selected():new int[]{0};int count=print?Integer.parseInt(val(copies)):1;
+            int[] selection=print&&input!=null?selected():new int[]{0};int count=PrintAttempt.copies(input==null,print&&input!=null?Integer.parseInt(val(copies)):1);
             int total=selection.length*count;
             if(count<1||count>10||total>100)throw new IOException("Choose 1–100 pages, up to 10 copies.");
             if((print||validate)&&lang==5)throw new IOException("Choose a compatible printer language or use system printing.");
@@ -362,15 +510,35 @@ public class MainActivity extends Activity {
             if((queues||validate)&&mode>=2)throw new IOException("Use an IPP or IPPS connection.");
             if(mode<2&&lang==0&&layout.sides>=2&&count>1&&selection.length%2==1)
                 throw new IOException("Send odd-page duplex jobs one copy at a time.");
+            final String target=endpoint(), title=name, printerLabel=val(nickname);
+            final byte[] document=input;
+            final File documentFile=source;
             Runnable action=()->{
-                busy=true;enable(root,false);status.setText("Working…");String title=name;
+                if(isDestroyed()||busy)return;
+                if(print&&(!target.equals(endpoint())||document!=input||documentFile!=source||!pw.equals(password.getText().toString())||allow!=consent.isChecked())){
+                    toast("Printer or document changed. Confirm again.");return;
+                }
+                if(print&&!printGate.begin(printStore)){canStartPrint();return;}
+                if(print)confirmedPrintTarget=(printerLabel.isEmpty()?"":printerLabel+" · ")+h+(mode<4?":"+p:"")+(mode<2||mode==3?" · "+q:"");
+                busy=true;enable(root,false);status.setText(print?PrintAttempt.describe(PrintAttempt.State.PREPARING):"Working…");refreshPrintSafety();
                 executor.execute(()->{
+                    PrintAttempt.State outcome=PrintAttempt.State.FAILED;
+                    boolean directStarted=false, transferStarted=false, acknowledged=false;
+                    String message="";
                     try{
                         byte[] data=print?encode(selection,count,lang,enlarge,layout):null;
                         String format=new String[]{"application/pdf","application/vnd.cups-raw","application/octet-stream",
                           "application/vnd.hp-PCL","application/postscript","","image/pwg-raster","image/urf"}[lang];
+                        if(print){
+                            if(data==null||data.length==0||format.isEmpty())throw new IOException("Printer-ready payload is empty or unsupported.");
+                            printGate.sending(printStore); // Durable record precedes the first possible transfer.
+                            transferStarted=true;
+                            outcome=PrintAttempt.State.UNKNOWN; // Also remain conservative on fatal errors during transport.
+                            runOnUiThread(()->{if(!isDestroyed()){status.setText(PrintAttempt.describe(PrintAttempt.State.SENDING));refreshPrintSafety();}});
+                        }
                         if(mode<2){
                             byte[] r=Transport.ipp(h,p,queues?"/":q,mode==1,u,pw,format,data,queues?0x4002:print?2:validate?4:11,allow,layout);
+                            if(print){acknowledged=true;outcome=PrintAttempt.fromIpp(Transport.jobState(r));}
                             if(queues){
                                 String[] found=Transport.values(r,"printer-uri-supported").toArray(new String[0]);
                                 runOnUiThread(()->new AlertDialog.Builder(this).setTitle(found.length==0?"No queues advertised":"Choose shared printer")
@@ -387,29 +555,52 @@ public class MainActivity extends Activity {
                                     b.show();
                                 });
                             }
-                        }else if(mode<4)Transport.socket(h,p,q,mode==3,data,allow);
-                        else DirectPrinter.send(this,mode==4,h,data);
-                        runOnUiThread(()->done(print?"Sent · check printer":validate?"Settings accepted":"Connection responded",print,title,total));
-                    }catch(Exception e){runOnUiThread(()->done("Failed · "+e.getMessage()+(print?" · check before retrying":""),print,title,total));}
+                        }else if(mode<4){
+                            Transport.socket(h,p,q,mode==3,data,allow);
+                            if(print)outcome=mode==3?PrintAttempt.State.ACCEPTED:PrintAttempt.State.UNKNOWN;
+                        }else{
+                            directStarted=print;DirectPrinter.send(this,mode==4,h,data);
+                            if(print)outcome=PrintAttempt.State.UNKNOWN; // USB/Bluetooth has no job acknowledgement.
+                        }
+                        message=print?PrintAttempt.describe(outcome):validate?"Settings accepted":"Connection responded";
+                    }catch(Exception e){
+                        if(print)outcome=(directStarted||acknowledged||e instanceof Transport.UncertainOutcome||transferStarted&&e instanceof RuntimeException)?PrintAttempt.State.UNKNOWN:PrintAttempt.State.FAILED;
+                        message=print?PrintAttempt.describe(outcome)+(outcome==PrintAttempt.State.FAILED?" · "+e.getMessage():""):"Failed · "+e.getMessage();
+                    }catch(OutOfMemoryError e){
+                        if(print)outcome=transferStarted?PrintAttempt.State.UNKNOWN:PrintAttempt.State.FAILED;
+                        message=print?PrintAttempt.describe(outcome):"Failed · Not enough memory.";
+                    }finally{
+                        if(print){
+                            PrintAttempt.State stored=printGate.finish(printStore,outcome);
+                            if(stored!=outcome||message.isEmpty())message=PrintAttempt.describe(stored);
+                        }
+                        final String result=message;
+                        runOnUiThread(()->done(result,print,title,total,printerLabel));
+                    }
                 });
             };
-            if(print)new AlertDialog.Builder(this).setTitle("Print "+total+(total==1?" page?":" pages?")).setMessage(h+" · "+driver.getSelectedItem())
-              .setNegativeButton("Cancel",null).setPositiveButton("Print",(d,w)->action.run()).show();
+            if(print)new AlertDialog.Builder(this).setTitle("Confirm printing").setMessage("Printer: "+(val(nickname).isEmpty()?h:val(nickname))+"\nDocument: "+name+"\nPaper: "+paper.getSelectedItem()+"\nCopies: "+count+"\nTotal pages: "+total+"\nDriver: "+driver.getSelectedItem()+(mode!=1&&mode<4?"\nUnencrypted connection — trusted Wi-Fi only.":""))
+              .setNegativeButton("Cancel",null).setPositiveButton("Print "+total+(total==1?" page":" pages"),(d,w)->action.run()).show();
             else action.run();
         }catch(Exception e){toast(e.getMessage());}
     }
     void enable(View view,boolean value){view.setEnabled(value);if(view instanceof ViewGroup){ViewGroup g=(ViewGroup)view;for(int i=0;i<g.getChildCount();i++)enable(g.getChildAt(i),value);}}
-    void done(String s,boolean record,String title,int count){
-        busy=false;enable(root,true);status.setText(s);toast(s);
+    void done(String s,boolean record,String title,int count){done(s,record,title,count,val(nickname));}
+    void done(String s,boolean record,String title,int count,String printerLabel){
+        busy=false;if(!isDestroyed()){enable(root,true);status.setText(s);toast(s);refreshPrintSafety();}
         if(record){
             String old=getPreferences(0).getString("jobs","");
-            String now=java.text.DateFormat.getDateTimeInstance().format(new Date())+" · "+val(nickname)+"\n"+title+" · "+count+(count==1?" page":" pages")+" · "+s+"\n\n"+old;
+            // Store the outcome category, not an exception string that may contain credentials/addresses.
+            String summary=s;
+            if(s.startsWith(PrintAttempt.State.FAILED.label))summary=PrintAttempt.describe(PrintAttempt.State.FAILED);
+            String now=java.text.DateFormat.getDateTimeInstance().format(new Date())+" · "+printerLabel+"\n"+title+" · "+count+(count==1?" page":" pages")+" · "+summary+"\n\n"+old;
             if(now.length()>10000)now=now.substring(0,10000);
-            getPreferences(0).edit().putString("jobs",now).apply();history.setText(now);recent.setText(now.split("\n\n")[0]);
+            getPreferences(0).edit().putString("jobs",now).apply();if(!isDestroyed()){history.setText(now);recent.setText(now.split("\n\n")[0]);}
         }
     }
     void systemPrint(){
-        if(busy)return;
+        if(busy||!canStartPrint())return;
+        if(input==null){toast("Use configured printing for the one-copy test page. Android system printing controls its own copies.");return;}
         try{
             int[] a=selected();boolean enlarge=fit.isChecked();JobOptions layout=options();
             PrintManager pm=(PrintManager)getSystemService(PRINT_SERVICE);
@@ -449,7 +640,9 @@ public class MainActivity extends Activity {
             String queue=rp==null?(lastProtocol==3?"lp":"ipp/print"):new String(rp,java.nio.charset.StandardCharsets.UTF_8).replaceFirst("^/+","");
             path.setText(lastProtocol==3?queue:"/"+queue);
             byte[] pdl=s.getAttributes().get("pdl");
-            driver.setSelection(JobOptions.suggest(pdl==null?"":new String(pdl,java.nio.charset.StandardCharsets.UTF_8),s.getServiceName()));
+            int recommendation=JobOptions.suggest(pdl==null?"":new String(pdl,java.nio.charset.StandardCharsets.UTF_8),s.getServiceName());
+            driver.setSelection(5);
+            if(recommendation!=5)toast("Suggested language: "+driver.getItemAtPosition(recommendation)+". Confirm compatibility before selecting.");
             loading=false;clearLogin();status.setText("Selected · "+s.getServiceName());controls();
         }).setNegativeButton("Close",null).create();
         dialog.setOnDismissListener(d->stopDiscovery());dialog.show();
@@ -484,5 +677,5 @@ public class MainActivity extends Activity {
         }
     }
     void stopDiscovery(){NsdManager n=(NsdManager)getSystemService(NSD_SERVICE);for(NsdManager.DiscoveryListener l:listeners)try{n.stopServiceDiscovery(l);}catch(Exception ignored){}listeners.clear();}
-    @Override protected void onDestroy(){stopDiscovery();File temp=source;if(temp!=null)executor.execute(()->temp.delete());executor.shutdown();super.onDestroy();}
+    @Override protected void onDestroy(){safetyHandler.removeCallbacks(refreshSafety);stopDiscovery();File temp=source;if(temp!=null)executor.execute(()->temp.delete());executor.shutdown();super.onDestroy();}
 }

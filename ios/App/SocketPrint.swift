@@ -6,7 +6,7 @@ enum SocketPrint {
         let connection: NWConnection
         let worker = DispatchQueue(label:"wifi-printer-socket")
         init(_ host: String, _ port: Int) throws {
-            guard let p = NWEndpoint.Port(rawValue:UInt16(port)) else { throw PrintError.message("Invalid port.") }
+            guard (1...65535).contains(port), let p = NWEndpoint.Port(rawValue:UInt16(port)) else { throw PrintError.message("Invalid port.") }
             connection = NWConnection(host:NWEndpoint.Host(host),port:p,using:.tcp)
         }
         func open() throws {
@@ -39,10 +39,13 @@ enum SocketPrint {
         let s = try Session(host,port); try s.open()
     }
     static func submit(host: String, port: Int, queue: String, lpr: Bool, data: Data) throws {
+        guard !data.isEmpty, data.count <= 48*1024*1024 else { throw PrintError.message("Invalid printer-ready job size.") }
+        let q = String(queue.drop(while:{$0 == "/"}))
+        if lpr {
+            guard !q.isEmpty, q.utf8.count <= 127, q.utf8.allSatisfy({ $0 > 32 && $0 < 127 }) else { throw PrintError.message("Enter an LPD queue name.") }
+        }
         let s = try Session(host,port); try s.open()
         if !lpr { try s.send(data); return }
-        let q = String(queue.drop(while:{$0 == "/"}))
-        guard !q.isEmpty, q.utf8.count <= 127, q.utf8.allSatisfy({ $0 > 32 && $0 < 127 }) else { throw PrintError.message("Enter an LPD queue name.") }
         func command(_ code: UInt8,_ text: String) throws { try s.send(Data([code])+Data((text+"\n").utf8)); try s.ack() }
         try command(2,q)
         let id = String(format:"%03d",Int.random(in:0...999))+"mobile", df = "dfA"+id, cf = "cfA"+id

@@ -108,6 +108,6 @@ public enum IPPClient {
         guard http.mimeType?.lowercased() == "application/ipp" else {
             throw PrintError.message("HTTP 200, but the server did not return application/ipp. Check the printer queue path.")
         }
-        return try IPPCodec.parse(data, expectedRequestID: requestID)
+        return try IPPCodec.parseResponse(data, expectedRequestID: requestID, operation: operation, expectedJobID: jobID)
     }
 }
