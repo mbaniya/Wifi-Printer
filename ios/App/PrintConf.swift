@@ -65,7 +65,12 @@ struct PrintDesk: View {
     @State private var profileName = ""
     @State private var profiles: [SavedPrinter] = LocalStore.read("profiles", fallback: [])
     @State private var history: [PrintRecord] = LocalStore.read("history", fallback: [])
+    #if !PRINT_SHARE
+    private enum Tool: Hashable { case scan, images, pdf, compress, ocr, batch }
+    @State private var activeTool: Tool?
+    #endif
     @StateObject private var discovery = PrinterDiscovery()
+    @State private var queueLookupMessage = ""
     @State private var queueResults: [String] = []
     @State private var showDiscovery = false
     @State private var credentialEndpoint = ""
@@ -116,12 +121,12 @@ struct PrintDesk: View {
                 #if !PRINT_SHARE
                 Section("Document tools") {
                     LazyVGrid(columns: [GridItem(.adaptive(minimum: 132), spacing: 10)], spacing: 10) {
-                        NavigationLink { ScanLibraryView() } label: { PastelToolTile(title: "Scan & library", symbol: "doc.viewfinder", colour: PastelTheme.mint) }
-                        NavigationLink { ConversionDesk() } label: { PastelToolTile(title: "Image tools", symbol: "photo", colour: PastelTheme.blue) }
-                        NavigationLink { PDFDesk() } label: { PastelToolTile(title: "Merge & split PDF", symbol: "doc.on.doc", colour: PastelTheme.lavender) }
-                        NavigationLink { PDFCompressionView() } label: { PastelToolTile(title: "Compress PDF", symbol: "arrow.down.right.and.arrow.up.left", colour: PastelTheme.peach) }
-                        NavigationLink { OCRDesk() } label: { PastelToolTile(title: "Extract text & OCR", symbol: "text.viewfinder", colour: PastelTheme.pink) }
-                        NavigationLink { BatchImageDesk() } label: { PastelToolTile(title: "Batch images", symbol: "square.stack", colour: PastelTheme.mint) }
+                        Button { activeTool = .scan } label: { PastelToolTile(title: "Scan & library", symbol: "doc.viewfinder", colour: PastelTheme.mint) }
+                        Button { activeTool = .images } label: { PastelToolTile(title: "Image tools", symbol: "photo", colour: PastelTheme.blue) }
+                        Button { activeTool = .pdf } label: { PastelToolTile(title: "Merge & split PDF", symbol: "doc.on.doc", colour: PastelTheme.lavender) }
+                        Button { activeTool = .compress } label: { PastelToolTile(title: "Compress PDF", symbol: "arrow.down.right.and.arrow.up.left", colour: PastelTheme.peach) }
+                        Button { activeTool = .ocr } label: { PastelToolTile(title: "Extract text & OCR", symbol: "text.viewfinder", colour: PastelTheme.pink) }
+                        Button { activeTool = .batch } label: { PastelToolTile(title: "Batch images", symbol: "square.stack", colour: PastelTheme.mint) }
                     }.buttonStyle(.plain)
                 }.listRowBackground(Color.clear)
                 #endif
@@ -175,6 +180,18 @@ struct PrintDesk: View {
                 } footer: { Text("Rendered on this device. Direct PDF preserves colour. Raster drivers print in black and white.") }
             }
             .scrollContentBackground(.hidden).background(PastelTheme.background)
+            #if !PRINT_SHARE
+            .navigationDestination(item: $activeTool) { tool in
+                switch tool {
+                case .scan: ScanLibraryView()
+                case .images: ConversionDesk()
+                case .pdf: PDFDesk()
+                case .compress: PDFCompressionView()
+                case .ocr: OCRDesk()
+                case .batch: BatchImageDesk()
+                }
+            }
+            #endif
             .navigationTitle("WiFi Printer").navigationBarTitleDisplayMode(.inline).tint(PastelTheme.accent)
             .scrollDismissesKeyboard(.interactively)
             .onChange(of: photo) { _, item in
@@ -253,6 +270,7 @@ struct PrintDesk: View {
                         connection
                         Toggle("Remember password on this device", isOn: $remembered)
                         Button("Find shared CUPS queues") { findQueues() }.disabled(host.isEmpty || busy || wire != "IPP / IPPS")
+                        if !queueLookupMessage.isEmpty { Text(queueLookupMessage).font(.footnote) }
                         ForEach(queueResults, id: \.self) { value in Button(value) { path = value; credentialEndpoint = endpoint; queueResults = [] } }
                         Button("Save printer profile") { saveProfile() }
                         Button("Close editor") { showEditor = false; editingProfileID = nil }
@@ -295,11 +313,19 @@ struct PrintDesk: View {
             .sheet(isPresented: $showDiscovery, onDismiss: { discovery.stop() }) {
                 NavigationStack {
                     List {
-                        Text("Advertised services only. For hidden USB queues, enter the router address and use Find shared CUPS queues.").font(.caption)
+                        Text("Bonjour finds advertised printers. Some USB print servers only list queues on the router.").font(.caption)
                         Text(discovery.message).font(.footnote)
                         Button("Refresh discovery") { discovery.start() }
                         Button("Manual setup") { resetPrinter(); editingProfileID = nil; showEditor = true; showDiscovery = false }
-                        ForEach(discovery.results) { result in
+                        if let router = discovery.router {
+                            Section("Wi-Fi router") {
+                                Text("Only on trusted Wi-Fi. This sends an unencrypted IPP query to "+router+":631 without credentials or documents.").font(.caption)
+                                Button("Allow unencrypted queue lookup") { discovery.lookupApprovedRouter(router) }
+                                    .disabled(discovery.lookingUp)
+                                if !discovery.routerStatus.isEmpty { Text(discovery.routerStatus).font(.footnote) }
+                            }
+                        }
+                        ForEach(nearbyPrinters) { result in
                             Button {
                                 resetPrinter()
                                 host = result.host; port = String(result.port); path = result.path; profileName = result.name
@@ -371,11 +397,14 @@ struct PrintDesk: View {
         }
         .onOpenURL { url in
             guard !busy, url.isFileURL else { return }
+            #if !PRINT_SHARE
+            activeTool = nil
+            #endif
             tab = 0; preview = false; confirm = false; retry = nil; open(url)
         }
         .onChange(of: phase) { _, state in if state != .active { reveal = false } }
         .onChange(of: endpoint) { _, new in
-            job = nil; suggestedDriver = nil; queueResults = []; detail = ""; reveal = false
+            job = nil; suggestedDriver = nil; queueResults = []; queueLookupMessage = ""; detail = ""; reveal = false
             if credentialEndpoint != new {
                 password = ""; pin = ""; remembered = false; allowPlain = false; credentialEndpoint = new
             }
@@ -435,6 +464,10 @@ struct PrintDesk: View {
             selectedPages = Set(selection); copies = retry.copies ?? 1
         }
         retry = nil; failed = false; detail = ""; status = "Ready for review"
+    }
+    private var nearbyPrinters: [DiscoveredPrinter] {
+        var seen = Set<String>()
+        return (discovery.results + discovery.routerResults).filter { seen.insert($0.id).inserted }
     }
     private func resetPrinter() {
         preferred = ""; profileName = ""; host = ""; path = "/ipp/print"; port = "631"
@@ -546,15 +579,23 @@ struct PrintDesk: View {
     private func findQueues() {
         guard credentialEndpoint.isEmpty || credentialEndpoint == endpoint else { showError(PrintError.message("Clear or re-enter credentials for this endpoint.")); return }
         let c = config("/")
+        let originalEndpoint = endpoint
+        queueLookupMessage = "Looking for shared queues…"
         busy = true; queueResults = []
         Task { @MainActor in
             defer { busy = false }
             do {
                 let r = try await IPPClient.send(c,operation:.getPrinters)
+                guard originalEndpoint == endpoint else { return }
                 guard r.accepted else { throw PrintError.message(r.explanation) }
                 queueResults = Array(Set(r.values("printer-uri-supported").compactMap { URLComponents(string:$0)?.path }.filter { !$0.isEmpty && $0 != "/" })).sorted()
                 status = queueResults.isEmpty ? "No advertised queues; enter path manually" : "Found \(queueResults.count) queues"
-            } catch { showError(error) }
+                queueLookupMessage = status
+            } catch {
+                guard originalEndpoint == endpoint else { return }
+                queueLookupMessage = error.localizedDescription
+                showError(error)
+            }
         }
     }
     #if !PRINT_SHARE
