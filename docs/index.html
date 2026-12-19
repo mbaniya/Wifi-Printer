@@ -45,9 +45,9 @@ code{overflow-wrap:anywhere}
 </header>
 <main>
 <section class="intro">
- <div class="kicker">v0.2 · Development preview</div>
+ <div class="kicker">v0.9.0 Beta 1 · Build 6</div>
  <h1>Print from your phone.<br><span>Keep your files local.</span></h1>
- <p>Choose a photo, scan a page or open a PDF. Preview it and send it directly to a network printer or a compatible USB printer shared by your router.</p>
+ <p>Choose a photo, scan a page or open a PDF. Use offline previews while physical printing safety checks are pending.</p>
  <strong>Free and open source · No app account · No ads</strong>
 </section>
 <div class="grid">
@@ -55,8 +55,8 @@ code{overflow-wrap:anywhere}
   <div class="kicker">iOS 17 or later</div>
   <h2>iPhone &amp; iPad</h2>
   <p>Use AltStore Classic to sign the IPA. A computer running AltServer is needed for installation and renewal.</p>
-  <a class="button" data-platform="ios" href="https://github.com/mbaniya/Wifi-Printer/actions/workflows/ios.yml">Find iOS test builds ↗</a>
-  <small data-note="ios">Sign in to GitHub and choose a successful run. Download PrintConf-unsigned under Artifacts and unzip it in Files.</small>
+  <a class="button" data-platform="ios" href="https://github.com/mbaniya/Wifi-Printer/releases/download/v0.9.0-beta.1/WiFi-Printer-unsigned.ipa">Download unsigned IPA ↓</a>
+  <small data-note="ios">Save the IPA to Files before opening AltStore.</small>
   <ol>
    <li>Keep your existing app. Use the same Apple ID as before.</li>
    <li>Connect to AltServer by USB or Wi-Fi.</li>
@@ -68,13 +68,13 @@ code{overflow-wrap:anywhere}
  <section class="panel">
   <div class="kicker">Android 8 or later</div>
   <h2>Android</h2>
-  <p>Development build 5 · 3.75 MB. Download the APK directly without a GitHub account.</p>
-  <a class="button" data-platform="android" href="https://github.com/mbaniya/Wifi-Printer/raw/refs/heads/main/WiFi-Printer.apk">Download WiFi-Printer.apk ↓</a>
-  <small data-note="android">Debug-signed preview for testing. Printer compatibility varies.</small>
+  <p>Signed beta · 42.28 MB. Download the APK directly without a GitHub account.</p>
+  <a class="button" data-platform="android" href="https://github.com/mbaniya/Wifi-Printer/releases/download/v0.9.0-beta.1/WiFi-Printer.apk">Download WiFi-Printer.apk ↓</a>
+  <small data-note="android">Earlier previews used a different signing key.</small>
   <ol>
    <li>Open <strong>WiFi-Printer.apk</strong> in Downloads.</li>
    <li>Follow the Android installation prompts if you trust the source.</li>
-   <li>If a signing key mismatch prevents an update, record your settings before removing the previous app.</li>
+   <li>If a signing key mismatch prevents an update, keep the previous app installed to preserve your settings.</li>
   </ol>
   <a href="https://github.com/mbaniya/Wifi-Printer#android-apk">Verify this build on GitHub</a>
  </section>
@@ -88,7 +88,7 @@ code{overflow-wrap:anywhere}
  <p>Use plain IPP only on a trusted network. It can expose documents and a Basic password. Use a dedicated printer password.</p>
 </details>
 <details><summary>Will my printer work?</summary>
- <p>Supported formats include PDF, Brother raster, PCL 5 monochrome, PostScript and experimental 8-bit grayscale PWG Raster and Apple Raster. A successful upload does not confirm a printed page. Try one sheet before sending more.</p>
+ <p>Supported formats include PDF, Brother raster, PCL 5 monochrome, PostScript and experimental 8-bit grayscale PWG Raster and Apple Raster. A successful upload does not confirm a printed page. Wait for physical printing clearance before sending a job.</p>
  <a href="https://github.com/mbaniya/Wifi-Printer/blob/main/docs/compatibility.md">Compatibility and hardware tests</a>
 </details>
 <details><summary>Where are my files and passwords stored?</summary>
