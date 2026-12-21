@@ -198,7 +198,8 @@ public class MainActivity extends Activity {
     }
     private void previewSample(){
         // Debug-only visual test input. This path never calls submit or saves a profile.
-        try(PdfDocument sample=new PdfDocument();ByteArrayOutputStream bytes=new ByteArrayOutputStream()){
+        PdfDocument sample=new PdfDocument();
+        try(ByteArrayOutputStream bytes=new ByteArrayOutputStream()){
             for(int n=1;n<=3;n++){
                 PdfDocument.Page page=sample.startPage(new PdfDocument.PageInfo.Builder(595,842,n).create());
                 Canvas canvas=page.getCanvas();Paint brush=new Paint(Paint.ANTI_ALIAS_FLAG);
@@ -215,7 +216,7 @@ public class MainActivity extends Activity {
             source=File.createTempFile("preview",".pdf",getCacheDir());
             try(FileOutputStream out=new FileOutputStream(source)){out.write(input);}
             pages=3;pdf=true;name="Quarterly report";previewIndex=0;updatePreview();showDocument();
-        }catch(IOException e){toast("Sample document unavailable");}
+        }catch(IOException e){toast("Sample document unavailable");}finally{sample.close();}
     }
 
 

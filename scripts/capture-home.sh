@@ -10,9 +10,14 @@ capture_android() {
       adb shell dumpsys window > "$RUNNER_TEMP/window.txt"
       focus=$(grep -m1 'mCurrentFocus=' "$RUNNER_TEMP/window.txt" || true)
     fi
+    echo "Window: $focus"
     case "$focus" in
+      *"ANR in com.google.android.apps.nexuslauncher"*|*"ANR in com.android.launcher3"*)
+        adb shell am force-stop com.google.android.apps.nexuslauncher || true
+        adb shell am force-stop com.android.launcher3 || true
+        ;;
       *"Application Not Responding"*|*"Application Error"*|*"ANR in "*) ;;
-      *org.wifiprinter.mobile/*)
+      *org.wifiprinter.mobile*)
         adb exec-out screencap -p > "$out"
         test -s "$out"
         return
@@ -20,6 +25,7 @@ capture_android() {
     esac
     sleep 2
   done
+  adb exec-out screencap -p > previews/rejected-window.png
   echo "App window is obscured, rejecting $out" >&2
   exit 1
 }
