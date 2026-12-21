@@ -15,7 +15,7 @@ for mode in light dark large; do
     grep -E 'ResumedActivity.*org.wifiprinter.mobile' "$RUNNER_TEMP/activity.txt"
     adb exec-out screencap -p > "previews/android-$mode.png"
     if [[ $mode != large ]]; then
-      for screen in Printers Settings Preview; do
+      for screen in Printers Settings Preview Crop; do
         adb shell am start -S -W -n org.wifiprinter.mobile/.MainActivity --es review "$screen"
         sleep 2
         adb exec-out screencap -p > "previews/android-$mode-$screen.png"
@@ -33,7 +33,7 @@ for mode in light dark large; do
     xcrun simctl spawn "$2" launchctl list | grep -E '^[0-9]+[[:space:]].*com[.]mbaniya[.]PrintConf'
     xcrun simctl io "$2" screenshot "previews/ios-$mode.png"
     if [[ $mode != large ]]; then
-      for screen in Printers Settings Preview; do
+      for screen in Printers Settings Preview Crop; do
         xcrun simctl launch --terminate-running-process "$2" com.mbaniya.PrintConf "Review$screen"
         sleep 3
         xcrun simctl io "$2" screenshot "previews/ios-$mode-$screen.png"

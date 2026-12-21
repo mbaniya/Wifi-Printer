@@ -1,5 +1,6 @@
 #if !PRINT_SHARE
 import SwiftUI
+import PhotosUI
 import UniformTypeIdentifiers
 import VisionKit
 import PDFKit
@@ -41,6 +42,8 @@ enum LocalDocuments {
 struct ScanLibraryView: View {
     @State private var items: [LibraryEntry] = []
     @State private var scan = false
+    @State private var photo:PhotosPickerItem?
+    @State private var crop:ScanSource?
     @State private var error = ""
     @State private var deleting: LibraryEntry?
     @State private var preview: LibraryEntry?
@@ -52,6 +55,9 @@ struct ScanLibraryView: View {
             Section {
                 Button { scan = true } label: { Label("Scan a document", systemImage: "doc.viewfinder") }
                     .disabled(!VNDocumentCameraViewController.isSupported || saving || pendingScan != nil)
+                PhotosPicker(selection:$photo,matching:.images) {
+                    Label("Adjust photo edges",systemImage:"crop")
+                }.disabled(saving || pendingScan != nil)
                 Text("Scans are stored on this device. Use the camera's edge detection and adjust the crop before saving.").font(.caption)
                 Picker("Enhancement", selection: $filter) { ForEach(["Original", "Grayscale", "High contrast"], id: \.self) { Text($0) } }.disabled(saving)
                 if pendingScan != nil { Button("Save reviewed scan") { savePending() }.disabled(saving); Button("Discard unsaved scan", role: .destructive) { pendingScan = nil }.disabled(saving) }
@@ -75,6 +81,21 @@ struct ScanLibraryView: View {
             }
         }.navigationTitle("Scan library")
         .onAppear { reload() }
+        .onChange(of:photo) { _, item in
+            guard let item else {return}
+            saving=true
+            Task {
+                defer { saving=false;photo=nil }
+                do {
+                    if let bytes=try await item.loadTransferable(type:Data.self) {
+                        crop=try ScanSource.decode(bytes)
+                    }
+                } catch { self.error=error.localizedDescription }
+            }
+        }
+        .fullScreenCover(item:$crop) { source in
+            EdgeEditor(source:source) { data in pendingScan=data;error="" }
+        }
         .sheet(isPresented: $scan) {
             DocumentScanner { result in
                 scan = false
@@ -156,3 +177,4 @@ enum ScanEnhancement {
     }
 }
 #endif
+

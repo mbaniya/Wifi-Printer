@@ -390,6 +390,7 @@ public class MainActivity extends Activity {
         if((getApplicationInfo().flags & android.content.pm.ApplicationInfo.FLAG_DEBUGGABLE)!=0){
             String screen=getIntent().getStringExtra("review");
             if("Settings".equals(screen)||"Printers".equals(screen))tab(screen);
+            if("Crop".equals(screen))startActivity(new Intent(this,ScanActivity.class).putExtra("sampleCrop",true));
             if("Preview".equals(screen)&&input==null)testSheet();
         }
     }

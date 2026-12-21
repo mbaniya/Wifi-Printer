@@ -32,6 +32,9 @@ struct PrintDesk: View {
     @State private var dpi = 300
     @State private var sheet = Sheet()
     @State private var scanning = false
+    #if targetEnvironment(simulator) && !PRINT_SHARE
+    @State private var sampleCrop=false
+    #endif
     @State private var retry: PrintRecord?
     @State private var sides = "Default"
     @State private var colour = "Default"
@@ -341,6 +344,11 @@ struct PrintDesk: View {
                 retry = nil
             }
             #if !PRINT_SHARE
+            #if targetEnvironment(simulator)
+            .fullScreenCover(isPresented:$sampleCrop) {
+                EdgeEditor(source:ScanSource.sample()) { _ in }
+            }
+            #endif
             .fullScreenCover(isPresented:$scanning) {
                 DocumentScanner { result in
                     scanning = false
@@ -504,6 +512,9 @@ struct PrintDesk: View {
             let args=ProcessInfo.processInfo.arguments
             if args.contains("ReviewPrinters") { tab=1 }
             if args.contains("ReviewSettings") { showingSettings=true }
+            #if !PRINT_SHARE
+            if args.contains("ReviewCrop") { sampleCrop=true }
+            #endif
             if args.contains("ReviewPreview") {
                 let data=UIGraphicsPDFRenderer(bounds:CGRect(x:0,y:0,width:595,height:842)).pdfData { ctx in
                     ctx.beginPage()
