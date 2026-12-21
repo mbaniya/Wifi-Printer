@@ -30,20 +30,218 @@ public class MainActivity extends Activity {
         startActivityForResult(request, 1);
     }
 
-    void homeAction(String title, int colour, Runnable action) {
-        button(home,title,action);
-        Button item = (Button)home.getChildAt(home.getChildCount()-1);
-        item.setMinHeight((int)(64*getResources().getDisplayMetrics().density));
-        item.setTextSize(17);
-        item.setTextColor(getColor(R.color.pastel_text));
-        item.setBackgroundTintList(android.content.res.ColorStateList.valueOf(getColor(colour)));
-    }
+    private LinearLayout dashboard, nav, savedList, options;
+    private TextView heading, gear, heroName, heroHint, heroSwitch, previewTarget;
+    private boolean dark;
+    private int ink, muted, surface, accent;
+    private final int[] art={R.drawable.wp0,R.drawable.wp1,R.drawable.wp2,R.drawable.wp3,R.drawable.wp4};
 
+    @Override protected void attachBaseContext(Context base) {
+        SharedPreferences prefs=base.getSharedPreferences("appearance",0);
+        android.content.res.Configuration config=new android.content.res.Configuration(base.getResources().getConfiguration());
+        int night=prefs.getInt("theme",0);
+        if(night!=0)config.uiMode=(config.uiMode & ~48)|(night==1?16:32);
+        if(prefs.getInt("size",0)==1)config.fontScale=Math.max(1.18f,config.fontScale);
+        super.attachBaseContext(base.createConfigurationContext(config));
+    }
+    int dp(int v){return Math.round(v*getResources().getDisplayMetrics().density);}
+    android.graphics.drawable.GradientDrawable shape(int fill,int radius){
+        android.graphics.drawable.GradientDrawable bg=new android.graphics.drawable.GradientDrawable();
+        bg.setCornerRadius(dp(radius));bg.setColor(fill);return bg;
+    }
+    TextView type(String text,int size,boolean bold){
+        TextView v=new TextView(this);v.setText(text);v.setTextSize(size);v.setTextColor(bold?ink:muted);
+        if(bold)v.setTypeface(Typeface.DEFAULT_BOLD);return v;
+    }
+    LinearLayout.LayoutParams weight(){return new LinearLayout.LayoutParams(0,-2,1);}
+    void block(LinearLayout parent,View child,int space){
+        LinearLayout.LayoutParams lp=new LinearLayout.LayoutParams(-1,-2);lp.bottomMargin=dp(space);
+        parent.addView(child,lp);
+    }
+    ImageView art(int n){
+        ImageView v=new ImageView(this);v.setImageResource(art[n]);v.setScaleType(ImageView.ScaleType.FIT_CENTER);
+        v.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);return v;
+    }
+    TextView action(String text,Runnable tap){
+        TextView v=type(text,16,true);v.setGravity(Gravity.CENTER);v.setMinHeight(dp(48));v.setPadding(dp(10),dp(6),dp(10),dp(6));
+        v.setBackground(shape(surface,16));v.setFocusable(true);v.setOnClickListener(x->tap.run());return v;
+    }
+    void row(LinearLayout parent,String text,Runnable tap){
+        TextView v=action(text,tap);v.setGravity(Gravity.CENTER_VERTICAL);v.setPadding(dp(16),dp(10),dp(16),dp(10));
+        v.setCompoundDrawablesWithIntrinsicBounds(0,0,android.R.drawable.ic_media_next,0);
+        v.getCompoundDrawables()[2].setTint(muted);block(parent,v,3);
+    }
+    void section(LinearLayout parent,String text){
+        TextView v=type(text,17,true);v.setPadding(dp(4),dp(12),0,dp(7));parent.addView(v);
+    }
+    void buildFrame(){
+        dark=(getResources().getConfiguration().uiMode&48)==32;
+        ink=dark?0xfff5f8ff:0xff101832;muted=dark?0xffc6d5eb:0xff394763;
+        surface=dark?0xff1c2a40:Color.WHITE;
+        int[] accents=dark?new int[]{0xff95bfff,0xff72e2ca,0xffffbe99,0xffc4adff}:new int[]{0xff0954cb,0xff006956,0xff964114,0xff6342ae};
+        accent=accents[getSharedPreferences("appearance",0).getInt("accent",0)];
+        root=column();root.setBackgroundColor(dark?0xff091220:0xfff6f8ff);
+        root.setPadding(dp(15),dp(6),dp(15),dp(6));
+        LinearLayout top=new LinearLayout(this);top.setGravity(Gravity.CENTER_VERTICAL);
+        heading=type("WiFi Printer",24,true);heading.setMinHeight(dp(56));heading.setGravity(Gravity.CENTER_VERTICAL);
+        top.addView(heading,weight());
+        gear=action("⚙",()->tab("Settings"));gear.setTextSize(25);gear.setContentDescription("Settings");gear.setMinWidth(dp(48));gear.setBackground(null);
+        top.addView(gear);block(root,top,8);
+        nav=new LinearLayout(this);nav.setPadding(0,dp(6),0,dp(3));nav.setBackground(shape(surface,20));
+        for(String t:new String[]{"Home","Printers","History"}){
+            Button item=new Button(this);item.setAllCaps(false);item.setText(t);item.setTextSize(12);
+            item.setPadding(0,dp(5),0,dp(5));item.setStateListAnimator(null);item.setMinHeight(dp(54));
+            item.setOnClickListener(v->tab(t));navigation.put(t,item);nav.addView(item,weight());
+        }
+    }
+    android.graphics.drawable.Drawable symbol(String name,int color){
+        Bitmap bmp=Bitmap.createBitmap(dp(24),dp(24),Bitmap.Config.ARGB_8888);
+        Canvas canvas=new Canvas(bmp);canvas.scale(bmp.getWidth()/24f,bmp.getHeight()/24f);
+        Paint p=new Paint(Paint.ANTI_ALIAS_FLAG);p.setColor(color);p.setStrokeWidth(2);p.setStyle(Paint.Style.STROKE);p.setStrokeJoin(Paint.Join.ROUND);
+        if(name.equals("Home")){
+            Path h=new Path();h.moveTo(3,10);h.lineTo(12,3);h.lineTo(21,10);h.lineTo(21,21);h.lineTo(15,21);h.lineTo(15,14);h.lineTo(9,14);h.lineTo(9,21);h.lineTo(3,21);h.close();canvas.drawPath(h,p);
+        }else if(name.equals("Printers")){
+            canvas.drawRect(6,3,18,8,p);canvas.drawRoundRect(2,8,22,17,2,2,p);canvas.drawRect(6,14,18,21,p);
+        }else{canvas.drawCircle(12,12,9,p);canvas.drawLine(12,6,12,12,p);canvas.drawLine(12,12,17,15,p);}
+        return new android.graphics.drawable.BitmapDrawable(getResources(),bmp);
+    }
+    LinearLayout banner(boolean main){
+        LinearLayout hero=new LinearLayout(this){
+            @Override protected void onDraw(Canvas c){
+                super.onDraw(c);Paint paint=new Paint(Paint.ANTI_ALIAS_FLAG);paint.setColor(0x261b66fa);
+                float w=getWidth(),h=getHeight();
+                for(int n=0;n<3;n++){
+                    Path ridge=new Path();ridge.moveTo(w*.12f,h);
+                    ridge.lineTo(w*.56f,h*(.38f+n*.13f));ridge.lineTo(w*.64f,h*(.45f+n*.13f));
+                    ridge.lineTo(w*.88f,h*(.16f+n*.13f));ridge.lineTo(w,h*(.26f+n*.13f));ridge.lineTo(w,h);ridge.close();c.drawPath(ridge,paint);
+                }
+            }
+        };
+        hero.setWillNotDraw(false);hero.setClipToOutline(true);hero.setBackground(shape(dark?0xff152d5a:0xffe1e9ff,20));
+        hero.setGravity(Gravity.CENTER_VERTICAL);hero.setPadding(dp(16),dp(14),dp(6),dp(14));hero.setMinimumHeight(dp(160));
+        LinearLayout info=column();TextView title=type("",20,true),state=type("",15,false);
+        String printer=val(nickname).isEmpty()?"My printer":val(nickname);
+        boolean empty=val(host).isEmpty();title.setText(empty?"No printer":printer);state.setText(empty?"Set up to print":"Selected");
+        block(info,title,6);block(info,state,10);
+        if(main){
+            heroName=title;heroHint=state;heroSwitch=action("",()->tab("Printers"));heroSwitch.setTextColor(accent);
+            info.addView(heroSwitch,new LinearLayout.LayoutParams(-2,-2));
+        }
+        hero.addView(info,weight());hero.addView(art(0),new LinearLayout.LayoutParams(0,dp(118),1));return hero;
+    }
+    void tile(LinearLayout line,int n,String title,String hint,int light,int night,Runnable tap){
+        LinearLayout box=column();box.setBackground(shape(dark?night:light,18));box.setPadding(dp(12),dp(8),dp(8),dp(14));
+        int height=Math.min(115,Math.max(80,(getResources().getConfiguration().screenHeightDp-570)/2));
+        box.addView(art(n),new LinearLayout.LayoutParams(-1,dp(height)));
+        box.addView(type(title,18,true));box.addView(type(hint,14,false));box.setContentDescription(title+", "+hint);
+        box.setFocusable(true);box.setOnClickListener(v->tap.run());
+        LinearLayout.LayoutParams lp=weight();lp.height=-1;if(line.getChildCount()>0)lp.leftMargin=dp(11);line.addView(box,lp);
+    }
+    void buildDashboard(){
+        dashboard=column();home.addView(dashboard,0);block(dashboard,banner(true),16);
+        LinearLayout first=new LinearLayout(this),second=new LinearLayout(this);
+        if(getResources().getConfiguration().fontScale>1.35f || getResources().getConfiguration().screenWidthDp<350){
+            first.setOrientation(LinearLayout.VERTICAL);second.setOrientation(LinearLayout.VERTICAL);
+        }
+        tile(first,1,"Documents","Print a PDF",0xffd4eaff,0xff183958,()->openDocument("application/pdf"));
+        tile(first,2,"Photos","Print images",0xffffe1ca,0xff51382e,()->openDocument("image/*"));
+        tile(second,3,"Camera Scan","Use your phone",0xffd3f2e7,0xff124745,()->startActivity(new Intent(this,ScanActivity.class)));
+        tile(second,4,"Printer Scan","Use a scanner",0xffe8dfff,0xff39315b,this::findScanners);
+        for(LinearLayout line:new LinearLayout[]{first,second}){
+            if(line.getOrientation()==LinearLayout.VERTICAL){
+                for(int i=0;i<2;i++){LinearLayout.LayoutParams lp=new LinearLayout.LayoutParams(-1,-2);lp.bottomMargin=dp(8);line.getChildAt(i).setLayoutParams(lp);}
+            }
+            block(dashboard,line,11);
+        }
+    }
+    void refreshCards(){
+        if(heroName==null)return;
+        boolean empty=val(host).isEmpty();
+        String printer=empty?"No printer":val(nickname).isEmpty()?"My printer":val(nickname);
+        heroName.setText(printer);heroHint.setText(empty?"Set up to print":"Selected");heroSwitch.setText(empty?"Add Printer":"⇄  Switch");
+        previewTarget.setText(empty?"Add Printer":printer+"   ›");
+        savedList.removeAllViews();block(savedList,banner(false),6);
+        if(!empty){
+            LinearLayout actions=new LinearLayout(this);
+            actions.addView(action("Edit",this::openEditor),weight());actions.addView(action("Test print",this::testSheet),weight());
+            block(savedList,actions,8);
+        }
+        SharedPreferences prefs=getPreferences(0);
+        List<String> ids=new ArrayList<>(prefs.getStringSet("ids",Collections.emptySet()));
+        if(prefs.contains("host"))ids.add("");
+        ids.remove(active);
+        if(!ids.isEmpty())section(savedList,"Other printers");
+        for(String id:ids){
+            String title=prefs.getString(profileKey(id,"name"),"");
+            row(savedList,title.isEmpty()?"Saved printer":title,()->{
+                restore(id);prefs.edit().putString("active",id).apply();printerEditor.setVisibility(View.GONE);updatePreview();refreshCards();
+            });
+        }
+    }
+    void openEditor(){
+        printerEditor.setVisibility(View.VISIBLE);
+        pageScroll.post(()->pageScroll.scrollTo(0,printerEditor.getTop()));
+    }
+    void testSheet(){
+        if(source!=null)source.delete();
+        source=null;input=null;name="Test page";pdf=false;pages=1;previewIndex=0;
+        range.setText("");updatePreview();showDocument();
+    }
+    void appearance(String key,String title,String...items){
+        SharedPreferences prefs=getSharedPreferences("appearance",0);
+        row(preferences,title+"    ·    "+items[prefs.getInt(key,0)],()->new AlertDialog.Builder(this)
+            .setTitle(title).setSingleChoiceItems(items,prefs.getInt(key,0),(d,i)->{
+                prefs.edit().putInt(key,i).apply();d.dismiss();
+                if(input!=null||printerEditor.getVisibility()==View.VISIBLE)toast("Saved. Applies on next launch.");
+                else {getIntent().setAction(Intent.ACTION_MAIN);recreate();}
+            }).show());
+    }
+    void buildSettings(){
+        section(preferences,"Appearance");
+        appearance("theme","Theme","System","Light","Dark");
+        appearance("accent","Accent colour","Blue","Mint","Peach","Lavender");
+        appearance("size","Text size","System","Large");
+        section(preferences,"Printing");
+        row(preferences,"Default printer",()->tab("Printers"));
+        row(preferences,"System printing",()->{
+            try{startActivity(new Intent(android.provider.Settings.ACTION_PRINT_SETTINGS));}
+            catch(ActivityNotFoundException e){toast("Printing settings unavailable.");}
+        });
+        row(preferences,"Print via Android",this::systemPrint);
+        section(preferences,"General");
+        row(preferences,"Privacy & storage",()->new AlertDialog.Builder(this).setTitle("On this device").setMessage("Documents are prepared locally. Clear job records in History. Use encrypted IPPS when available.").setPositiveButton("OK",null).show());
+        row(preferences,"Help & support",()->new AlertDialog.Builder(this).setTitle("Printer setup").setMessage("Connect to the same Wi-Fi. In Printers, find nearby printers or add your router queue manually.").setPositiveButton("OK",null).show());
+        row(preferences,"Developer options",()->diagnostics.setVisibility(diagnostics.getVisibility()==View.VISIBLE?View.GONE:View.VISIBLE));
+    }
+    void findScanners(){
+        stopDiscovery();
+        NsdManager manager=(NsdManager)getSystemService(NSD_SERVICE);
+        Set<String> matches=new TreeSet<>();
+        AlertDialog dialog=new AlertDialog.Builder(this).setTitle("Printer Scan").setMessage("Searching for AirScan scanners…").setNegativeButton("Close",null).show();
+        dialog.setOnDismissListener(d->stopDiscovery());
+        Runnable finish=()->{
+            if(!dialog.isShowing())return;
+            stopDiscovery();
+            dialog.setMessage((matches.isEmpty()?"No scanners found. A router may share printing only.":android.text.TextUtils.join("\n",matches))+"\n\nDiscovery only. Use Camera Scan to capture pages in this version.");
+        };
+        for(String type:new String[]{"_uscan._tcp.","_uscans._tcp."}){
+            NsdManager.DiscoveryListener listener=new NsdManager.DiscoveryListener(){
+                public void onDiscoveryStarted(String s){}
+                public void onDiscoveryStopped(String s){}
+                public void onStartDiscoveryFailed(String s,int code){}
+                public void onStopDiscoveryFailed(String s,int code){}
+                public void onServiceFound(NsdServiceInfo info){runOnUiThread(()->matches.add(info.getServiceName()));}
+                public void onServiceLost(NsdServiceInfo info){runOnUiThread(()->matches.remove(info.getServiceName()));}
+            };
+            try{manager.discoverServices(type,NsdManager.PROTOCOL_DNS_SD,listener);listeners.add(listener);}
+            catch(RuntimeException ignored){}
+        }
+        pageScroll.postDelayed(finish,6500);
+    }
     void showDocument() {
-        tab("Home");
         resumePreview.setVisibility(View.GONE);
         documentPanel.setVisibility(View.VISIBLE);
-        pageScroll.post(() -> pageScroll.scrollTo(0,documentPanel.getTop()));
+        tab("Home");
     }
 
     @Override public void onBackPressed() {
@@ -55,7 +253,7 @@ public class MainActivity extends Activity {
         } else if (documentPanel.getVisibility()==View.VISIBLE) {
             documentPanel.setVisibility(View.GONE);
             if(input!=null)resumePreview.setVisibility(View.VISIBLE);
-            pageScroll.scrollTo(0,0);
+            tab("Home");
         } else super.onBackPressed();
     }
     LinearLayout root, home, settings, jobs, preferences, printerEditor, diagnostics;
@@ -84,17 +282,14 @@ public class MainActivity extends Activity {
                 return edit.commit();
             }
         };
-        root=new LinearLayout(this);root.setOrientation(LinearLayout.VERTICAL);root.setPadding(20,20,20,20);
-        TextView title=new TextView(this);title.setText("WiFi Printer");title.setTextSize(22);title.setTypeface(null,android.graphics.Typeface.BOLD);title.setTextColor(getColor(R.color.pastel_text));root.addView(title);
-        LinearLayout tabs=new LinearLayout(this);
+        buildFrame();
         home=column();settings=column();jobs=column();preferences=column();
-        for(String t:new String[]{"Home","Printers","History","Settings"}){Button x=new Button(this);x.setText(t);x.setAllCaps(false);x.setTextSize(12);x.setPadding(0,0,0,0);navigation.put(t,x);tabs.addView(x,new LinearLayout.LayoutParams(0,-2,1));x.setOnClickListener(v->tab(t));}
-        ScrollView scroll=new ScrollView(this);pageScroll=scroll;LinearLayout content=column();content.addView(home);content.addView(settings);content.addView(jobs);content.addView(preferences);scroll.addView(content);root.addView(scroll,new LinearLayout.LayoutParams(-1,0,1));root.addView(tabs);setContentView(root);
+        ScrollView scroll=new ScrollView(this);pageScroll=scroll;LinearLayout content=column();content.addView(home);content.addView(settings);content.addView(jobs);content.addView(preferences);scroll.addView(content);root.addView(scroll,new LinearLayout.LayoutParams(-1,0,1));root.addView(nav);setContentView(root);
         if(Build.VERSION.SDK_INT>=35)root.setOnApplyWindowInsetsListener((v,insets)->{
             Insets edges=insets.getInsets(WindowInsets.Type.systemBars()|WindowInsets.Type.displayCutout()|WindowInsets.Type.ime());
-            v.setPadding(20+edges.left,20+edges.top,20+edges.right,20+edges.bottom);return insets;
+            v.setPadding(dp(15)+edges.left,dp(6)+edges.top,dp(15)+edges.right,dp(6)+edges.bottom);return insets;
         });
-        status=label(home,"Choose a document or configure a printer.");status.setBackground(card(R.color.pastel_selected));status.setPadding(18,18,18,18);
+        status=label(preferences,"");
         printSafety=label(home,"");
         resolvePrint=new Button(this);resolvePrint.setText("I checked the printer / allow a new print");
         resolvePrint.setAllCaps(false);home.addView(resolvePrint);
@@ -105,16 +300,7 @@ public class MainActivity extends Activity {
                 refreshPrintSafety();
             }).show());
         button(jobs,"Check printer queue",this::liveQueue);
-        button(home,"My Printers",()->tab("Printers"));
-        homeAction("Print Documents",R.color.pastel_blue,()->openDocument("application/pdf"));
-        homeAction("Print Photos",R.color.pastel_peach,()->openDocument("image/*"));
-        homeAction("Scan",R.color.pastel_mint,()->startActivity(new Intent(this,ScanActivity.class)));
-        button(home,"Capture document with camera",this::camera);
-        button(settings,"Prepare test page",()->{
-            if(source!=null)source.delete();
-            source=null;input=null;name="Test page";pdf=false;pages=1;previewIndex=0;
-            range.setText("");updatePreview();showDocument();
-        });
+        savedList=column();settings.addView(savedList);
         button(home,"Resume preview",()->{
             if(input!=null)showDocument();else toast("Choose a document or photo first.");
         });
@@ -123,20 +309,24 @@ public class MainActivity extends Activity {
         documentPanel=column();home.addView(documentPanel);
         documentPanel.setVisibility(View.GONE);
         filename=label(documentPanel,name);
-        preview=new ImageView(this);preview.setAdjustViewBounds(true);documentPanel.addView(preview,new LinearLayout.LayoutParams(-1,600));
+        preview=new ImageView(this);preview.setAdjustViewBounds(true);documentPanel.addView(preview,new LinearLayout.LayoutParams(-1,dp(262)));
+        previewTarget=action("Printer",()->tab("Printers"));block(documentPanel,previewTarget,6);
         pageButtons=column();documentPanel.addView(pageButtons);
         button(pageButtons,"Previous page",()->{if(previewIndex>0){previewIndex--;updatePreview();}});
         button(pageButtons,"Next page",()->{if(previewIndex+1<pages){previewIndex++;updatePreview();}});
         range=field(documentPanel,"Pages (e.g. 1,3-5; blank = all)","");copies=field(documentPanel,"Copies","1");copies.setInputType(2);
-        fit=new CheckBox(this);fit.setText("Enlarge PDF content");fit.setChecked(true);documentPanel.addView(fit);fit.setOnCheckedChangeListener((v,c)->updatePreview());
         paper=spinner(documentPanel,new String[]{"A4","US Letter","A5"});
+        options=column();
+        row(documentPanel,"More options",()->options.setVisibility(options.getVisibility()==View.VISIBLE?View.GONE:View.VISIBLE));
+        documentPanel.addView(options);options.setVisibility(View.GONE);
+        fit=new CheckBox(this);fit.setText("Enlarge PDF content");fit.setChecked(true);options.addView(fit);fit.setOnCheckedChangeListener((v,c)->updatePreview());
         String[] levels=new String[16];for(int i=0;i<levels.length;i++)levels[i]="Scale · "+(100-i*5)+"%";
-        scale=spinner(documentPanel,levels);
-        rotate=new CheckBox(this);rotate.setText("Rotate content 90°");documentPanel.addView(rotate);
+        scale=spinner(options,levels);
+        rotate=new CheckBox(this);rotate.setText("Rotate content 90°");options.addView(rotate);
         rotate.setOnCheckedChangeListener((v,c)->updatePreview());
-        economy=new CheckBox(this);economy.setText("Save toner · Brother raster");documentPanel.addView(economy);
-        sides=spinner(documentPanel,new String[]{"Printer default sides","One side","Duplex · long edge","Duplex · short edge"});
-        color=spinner(documentPanel,new String[]{"Printer default colour","Colour","Monochrome"});
+        economy=new CheckBox(this);economy.setText("Save toner · Brother raster");options.addView(economy);
+        sides=spinner(options,new String[]{"Printer default sides","One side","Duplex · long edge","Duplex · short edge"});
+        color=spinner(options,new String[]{"Printer default colour","Colour","Monochrome"});
         for(Spinner layout:new Spinner[]{paper,scale})layout.setOnItemSelectedListener(new AdapterView.OnItemSelectedListener(){
             public void onNothingSelected(AdapterView<?> p){}
             public void onItemSelected(AdapterView<?> p,View v,int pos,long id){updatePreview();}
@@ -147,15 +337,11 @@ public class MainActivity extends Activity {
         printAction.setBackgroundTintList(android.content.res.ColorStateList.valueOf(0xff254b94));
         printAction.setMinHeight((int)(56*getResources().getDisplayMetrics().density));
         printAction.setOnClickListener(v->submit(true,false));
-        documentPanel.addView(printAction);
-        label(preferences,"Advanced printing");button(preferences,"Android system printing fallback",this::systemPrint);
-        label(preferences,"Documents are processed locally. Prefer encrypted IPPS; unencrypted connections require approval.");
-        label(settings,"Manage printers");button(settings,"Saved printers",()->chooseProfile(false));button(settings,"Add printer",this::newPrinter);
-        button(settings,"Edit selected printer",()->printerEditor.setVisibility(View.VISIBLE));
-        button(settings,"Remove a saved printer",()->chooseProfile(true));
-        button(settings,"Discover advertised printers",this::discover);
-        button(settings,"Connect USB printer · OTG",()->pickDirect(true));
-        button(settings,"Choose paired Bluetooth SPP printer",()->pickDirect(false));
+        root.addView(printAction,root.indexOfChild(nav));
+        printAction.setBackground(shape(0xff075bd7,28));
+        TextView add=action("+  Add Printer",this::newPrinter);
+        add.setBackground(shape(accent,24));add.setTextColor(dark?Color.BLACK:Color.WHITE);block(settings,add,9);
+        block(settings,action("Find nearby printers",this::discover),10);
         printerEditor=column();settings.addView(printerEditor);printerEditor.setVisibility(View.GONE);
         nickname=field(printerEditor,"Printer name","");
         host=field(printerEditor,"Local printer / router IP or hostname","");port=field(printerEditor,"Port","631");port.setInputType(2);
@@ -166,9 +352,13 @@ public class MainActivity extends Activity {
         remember=new CheckBox(this);remember.setText("Remember password securely");printerEditor.addView(remember);
         consent=new CheckBox(this);consent.setText("Allow unencrypted connection on trusted Wi-Fi");printerEditor.addView(consent);
         button(printerEditor,"Save settings",this::save);button(printerEditor,"Close editor",()->printerEditor.setVisibility(View.GONE));
-        button(settings,"Approve legacy connection / edit",()->printerEditor.setVisibility(View.VISIBLE));
-        button(settings,"Advanced diagnostics",()->diagnostics.setVisibility(diagnostics.getVisibility()==View.VISIBLE?View.GONE:View.VISIBLE));
-        diagnostics=column();settings.addView(diagnostics);diagnostics.setVisibility(View.GONE);
+        row(settings,"Remove a saved printer",()->chooseProfile(true));
+        row(settings,"USB printer",()->pickDirect(true));
+        row(settings,"Bluetooth printer",()->pickDirect(false));
+        status.setVisibility(View.GONE);
+        buildSettings();
+        diagnostics=column();preferences.addView(diagnostics);diagnostics.setVisibility(View.GONE);
+        preferences.removeView(status);diagnostics.addView(status);status.setVisibility(View.VISIBLE);
         button(diagnostics,"Check connection",()->submit(false,false));button(diagnostics,"Find shared CUPS queues",()->submit(false,true));
         button(diagnostics,"Validate IPP settings",()->submit(false,false,true));
         button(diagnostics,"Probe encrypted IPPS",this::probeIPPS);
@@ -196,7 +386,12 @@ public class MainActivity extends Activity {
             public void onNothingSelected(AdapterView<?> p){}
             public void onItemSelected(AdapterView<?> p,View v,int pos,long id){controls();}
         });
-        tab("Home");updatePreview();handleShare(getIntent());
+        buildDashboard();tab("Home");updatePreview();handleShare(getIntent());
+        if((getApplicationInfo().flags & android.content.pm.ApplicationInfo.FLAG_DEBUGGABLE)!=0){
+            String screen=getIntent().getStringExtra("review");
+            if("Settings".equals(screen)||"Printers".equals(screen))tab(screen);
+            if("Preview".equals(screen)&&input==null)testSheet();
+        }
     }
     void controls(){
         int m=protocol.getSelectedItemPosition(),d=driver.getSelectedItemPosition();
@@ -219,7 +414,27 @@ public class MainActivity extends Activity {
         b.setMinHeight((int)(76*getResources().getDisplayMetrics().density));LinearLayout.LayoutParams lp=new LinearLayout.LayoutParams(0,-2,1);lp.setMargins(4,4,4,4);row.addView(b,lp);b.setOnClickListener(v->action.run());
     }
     void button(LinearLayout l,String text,Runnable r){Button b=new Button(this);b.setText(text);b.setAllCaps(false);b.setTextSize(14);l.addView(b);b.setOnClickListener(v->r.run());}
-    void tab(String t){currentTab=t;pageScroll.scrollTo(0,0);for(Map.Entry<String,Button> e:navigation.entrySet()){e.getValue().setBackgroundTintList(android.content.res.ColorStateList.valueOf(getColor(e.getKey().equals(t)?R.color.pastel_selected:R.color.pastel_surface)));}if(show!=null)show.setChecked(false);home.setVisibility(t.equals("Home")?View.VISIBLE:View.GONE);settings.setVisibility(t.equals("Printers")?View.VISIBLE:View.GONE);jobs.setVisibility(t.equals("History")?View.VISIBLE:View.GONE);preferences.setVisibility(t.equals("Settings")?View.VISIBLE:View.GONE);}
+    void tab(String t){
+        currentTab=t;pageScroll.scrollTo(0,0);
+        boolean main=t.equals("Home"),review=main&&documentPanel.getVisibility()==View.VISIBLE;
+        heading.setText(review?"←  Print preview":main?"WiFi Printer":t.equals("Printers")?"My Printers":"←  "+t);
+        heading.setOnClickListener(review||(!main&&!t.equals("Printers"))?v->onBackPressed():null);
+        gear.setVisibility(t.equals("Settings")?View.GONE:View.VISIBLE);
+        dashboard.setVisibility(review?View.GONE:View.VISIBLE);
+        nav.setVisibility(review||t.equals("Settings")?View.GONE:View.VISIBLE);
+        printAction.setVisibility(review?View.VISIBLE:View.GONE);
+        for(Map.Entry<String,Button> e:navigation.entrySet()){
+            Button item=e.getValue();boolean selected=e.getKey().equals(t);
+            item.setBackground(shape(selected?(dark?0xff223e79:0xffd9e6ff):Color.TRANSPARENT,24));
+            item.setTextColor(selected?accent:muted);item.setSelected(selected);
+            item.setCompoundDrawablesWithIntrinsicBounds(null,symbol(e.getKey(),selected?accent:muted),null,null);
+        }
+        show.setChecked(false);home.setVisibility(main?View.VISIBLE:View.GONE);
+        settings.setVisibility(t.equals("Printers")?View.VISIBLE:View.GONE);
+        jobs.setVisibility(t.equals("History")?View.VISIBLE:View.GONE);
+        preferences.setVisibility(t.equals("Settings")?View.VISIBLE:View.GONE);
+        refreshCards();
+    }
     String val(EditText t){return t.getText().toString().trim();}String endpoint(){return val(host)+"|"+val(port)+"|"+val(path)+"|"+protocol.getSelectedItemPosition()+"|"+val(user);}
     String active="";
     int lastProtocol=-1;
@@ -259,11 +474,11 @@ public class MainActivity extends Activity {
                 for(String key:new String[]{"host","port","user","path","name","protocol","driver","paper"})edit.remove(profileKey(id,key));
                 ids.remove(id);ids.remove("");edit.putStringSet("ids",new HashSet<>(ids));
                 if(id.equals(p.getString("active","")))edit.remove("active");
-                edit.apply();if(id.equals(active))newPrinter();
+                edit.apply();if(id.equals(active))restore();refreshCards();
             }).show();
         }).setNegativeButton("Cancel",null).show();
     }
-    void newPrinter(){restore(UUID.randomUUID().toString());printerEditor.setVisibility(View.VISIBLE);status.setText("Configure a new printer");}
+    void newPrinter(){restore(UUID.randomUUID().toString());openEditor();status.setText("Configure a new printer");}
     void save(){
         try{
             if(val(host).isEmpty())throw new IOException("Enter a printer address.");
@@ -279,7 +494,7 @@ public class MainActivity extends Activity {
               .putString(k+"host",val(host)).putString(k+"port",val(port)).putString(k+"path",val(path))
               .putString(k+"user",val(user)).putInt(k+"protocol",protocol.getSelectedItemPosition())
               .putInt(k+"driver",driver.getSelectedItemPosition()).putInt(k+"paper",paper.getSelectedItemPosition()).apply();
-            active=id;status.setText("Saved · "+val(nickname)+" "+val(host));printerEditor.setVisibility(View.GONE);toast("Saved locally");
+            active=id;status.setText("Saved · "+val(nickname)+" "+val(host));printerEditor.setVisibility(View.GONE);refreshCards();pageScroll.scrollTo(0,0);toast("Saved locally");
         }catch(Exception e){toast(e.getMessage());}
     }
     void clearLogin(){
@@ -346,7 +561,7 @@ public class MainActivity extends Activity {
         if(pages<1||pages>20)throw new IOException("Use 1–20 pages.");
         if(!pdf){BitmapFactory.Options opt=new BitmapFactory.Options();opt.inJustDecodeBounds=true;BitmapFactory.decodeByteArray(input,0,input.length,opt);if(opt.outWidth<1||opt.outHeight<1)throw new IOException("Unsupported image.");}
         previewIndex=0;range.setText("");updatePreview();showDocument();
-    }catch(Exception e){if(source!=null)source.delete();input=null;pdf=false;pages=1;name="Test page";previewIndex=0;range.setText("");documentPanel.setVisibility(View.GONE);resumePreview.setVisibility(View.GONE);updatePreview();toast(e.getMessage());}}
+    }catch(Exception e){if(source!=null)source.delete();input=null;pdf=false;pages=1;name="Test page";previewIndex=0;range.setText("");documentPanel.setVisibility(View.GONE);resumePreview.setVisibility(View.GONE);updatePreview();tab("Home");toast(e.getMessage());}}
     JobOptions options(){
         return new JobOptions(paper.getSelectedItemPosition(),100-scale.getSelectedItemPosition()*5,
             rotate.isChecked(),economy.isChecked(),sides.getSelectedItemPosition(),color.getSelectedItemPosition());
@@ -734,3 +949,4 @@ public class MainActivity extends Activity {
     void stopDiscovery(){NsdManager n=(NsdManager)getSystemService(NSD_SERVICE);for(NsdManager.DiscoveryListener l:listeners)try{n.stopServiceDiscovery(l);}catch(Exception ignored){}listeners.clear();}
     @Override protected void onDestroy(){safetyHandler.removeCallbacks(refreshSafety);stopDiscovery();File temp=source;if(temp!=null)executor.execute(()->temp.delete());executor.shutdown();super.onDestroy();}
 }
+

@@ -14,6 +14,13 @@ for mode in light dark large; do
     adb shell dumpsys activity activities > "$RUNNER_TEMP/activity.txt"
     grep -E 'ResumedActivity.*org.wifiprinter.mobile' "$RUNNER_TEMP/activity.txt"
     adb exec-out screencap -p > "previews/android-$mode.png"
+    if [[ $mode != large ]]; then
+      for screen in Printers Settings Preview; do
+        adb shell am start -S -W -n org.wifiprinter.mobile/.MainActivity --es review "$screen"
+        sleep 2
+        adb exec-out screencap -p > "previews/android-$mode-$screen.png"
+      done
+    fi
   elif [[ $1 == ios ]]; then
     appearance=light
     [[ $mode == dark ]] && appearance=dark

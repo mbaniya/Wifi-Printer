@@ -227,20 +227,31 @@ public class ScanActivity extends Activity {
         CropView(Context c){super(c);setContentDescription("Document crop. Drag four corner handles.");reset();}
         void reset(){points=new float[]{0,0,1,0,1,1,0,1};invalidate();}
         void setImage(Bitmap b,float[] p){image=b;reset();if(p!=null)points=p.clone();invalidate();}
-        @Override protected void onDraw(Canvas c){super.onDraw(c);c.drawColor(Color.rgb(240,239,248));if(image==null)return;
+        @Override protected void onDraw(Canvas c){super.onDraw(c);c.drawColor(Color.rgb(12,24,40));if(image==null)return;
             float scale=Math.min((float)getWidth()/image.getWidth(),(float)getHeight()/image.getHeight());float w=image.getWidth()*scale,h=image.getHeight()*scale;
             box.set((getWidth()-w)/2,(getHeight()-h)/2,(getWidth()+w)/2,(getHeight()+h)/2);paint.setColor(Color.WHITE);paint.setStyle(Paint.Style.FILL);c.drawBitmap(image,null,box,paint);
             Path path=new Path();for(int i=0;i<4;i++){float x=box.left+points[i*2]*box.width(),y=box.top+points[i*2+1]*box.height();if(i==0)path.moveTo(x,y);else path.lineTo(x,y);}path.close();
-            paint.setColor(Color.rgb(99,85,220));paint.setStyle(Paint.Style.STROKE);paint.setStrokeWidth(4);c.drawPath(path,paint);paint.setStyle(Paint.Style.FILL);
-            for(int i=0;i<4;i++)c.drawCircle(box.left+points[i*2]*box.width(),box.top+points[i*2+1]*box.height(),13,paint);
+            paint.setColor(Color.rgb(40,209,255));paint.setStyle(Paint.Style.STROKE);paint.setStrokeWidth(4);c.drawPath(path,paint);paint.setStyle(Paint.Style.FILL);
+            for(int i=0;i<4;i++)c.drawCircle(box.left+points[i*2]*box.width(),box.top+points[i*2+1]*box.height(),9*getResources().getDisplayMetrics().density,paint);
+            if(moving>=0){
+                float x=box.left+points[2*moving]*box.width(),y=box.top+points[2*moving+1]*box.height();
+                float r=Math.min(getWidth()/5f,57*getResources().getDisplayMetrics().density);
+                float cx=x<getWidth()/2f?getWidth()-r-10:r+10,cy=r+10;
+                Path lens=new Path();lens.addCircle(cx,cy,r,Path.Direction.CW);
+                c.save();c.clipPath(lens);c.drawColor(Color.DKGRAY);
+                c.translate(cx,cy);c.scale(2.8f,2.8f);c.translate(-x,-y);c.drawBitmap(image,null,box,paint);c.restore();
+                paint.setStyle(Paint.Style.STROKE);paint.setStrokeWidth(5);paint.setColor(Color.WHITE);c.drawCircle(cx,cy,r,paint);
+                paint.setColor(Color.CYAN);c.drawLine(cx-r/4,cy,cx+r/4,cy,paint);c.drawLine(cx,cy-r/4,cx,cy+r/4,paint);
+            }
         }
         @Override public boolean onTouchEvent(android.view.MotionEvent e){
             if(!isEnabled()||image==null||box.width()<=0)return false;
             float x=e.getX(),y=e.getY();
-            if(e.getAction()==MotionEvent.ACTION_DOWN){double best=Double.MAX_VALUE;for(int i=0;i<4;i++){double d=Math.hypot(x-box.left-points[i*2]*box.width(),y-box.top-points[i*2+1]*box.height());if(d<best){best=d;moving=i;}}getParent().requestDisallowInterceptTouchEvent(true);return true;}
+            if(e.getAction()==MotionEvent.ACTION_DOWN){double best=Double.MAX_VALUE;for(int i=0;i<4;i++){double d=Math.hypot(x-box.left-points[i*2]*box.width(),y-box.top-points[i*2+1]*box.height());if(d<best){best=d;moving=i;}}getParent().requestDisallowInterceptTouchEvent(true);invalidate();return true;}
             if(e.getAction()==MotionEvent.ACTION_MOVE&&moving>=0){points[moving*2]=Math.max(0,Math.min(1,(x-box.left)/box.width()));points[moving*2+1]=Math.max(0,Math.min(1,(y-box.top)/box.height()));invalidate();return true;}
-            if(e.getAction()==MotionEvent.ACTION_UP||e.getAction()==MotionEvent.ACTION_CANCEL){moving=-1;getParent().requestDisallowInterceptTouchEvent(false);return true;}return true;
+            if(e.getAction()==MotionEvent.ACTION_UP||e.getAction()==MotionEvent.ACTION_CANCEL){moving=-1;invalidate();getParent().requestDisallowInterceptTouchEvent(false);return true;}return true;
         }
     }
     @Override protected void onDestroy(){worker.shutdown();super.onDestroy();}
 }
+

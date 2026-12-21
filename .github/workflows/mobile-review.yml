@@ -4,7 +4,7 @@ on:
     branches: [feature/mobile-visual-review]
   workflow_dispatch:
 concurrency:
-  group: visual-review-${{ github.head_ref || github.ref_name }}
+  group: visual-review-${{ github.sha }}
   cancel-in-progress: false
 permissions:
   contents: read
