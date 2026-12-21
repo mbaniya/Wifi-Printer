@@ -1,6 +1,15 @@
 #!/usr/bin/env bash
 set -euo pipefail
 mkdir -p previews
+if [[ $1 == android ]]; then
+  adb shell wm size 320x640
+  adb shell wm density 160
+  adb shell am start -S -W -n org.wifiprinter.mobile/.MainActivity
+  sleep 3
+  adb exec-out screencap -p > previews/android-compact.png
+  adb shell wm size 1080x2340
+  adb shell wm density 420
+fi
 for mode in light dark large; do
   if [[ $1 == android ]]; then
     night=no
@@ -15,7 +24,7 @@ for mode in light dark large; do
     grep -E 'ResumedActivity.*org.wifiprinter.mobile' "$RUNNER_TEMP/activity.txt"
     adb exec-out screencap -p > "previews/android-$mode.png"
     if [[ $mode != large ]]; then
-      for screen in Printers Settings Preview Crop; do
+      for screen in Office Printers Settings Preview Crop; do
         adb shell am start -S -W -n org.wifiprinter.mobile/.MainActivity --es review "$screen"
         sleep 2
         adb exec-out screencap -p > "previews/android-$mode-$screen.png"
@@ -33,8 +42,12 @@ for mode in light dark large; do
     xcrun simctl spawn "$2" launchctl list | grep -E '^[0-9]+[[:space:]].*com[.]mbaniya[.]PrintConf'
     xcrun simctl io "$2" screenshot "previews/ios-$mode.png"
     if [[ $mode != large ]]; then
-      for screen in Printers Settings Preview Crop; do
-        xcrun simctl launch --terminate-running-process "$2" com.mbaniya.PrintConf "Review$screen"
+      for screen in Office Printers Settings Preview Crop; do
+        if [[ $screen == Office || $screen == Printers ]]; then
+          xcrun simctl launch --terminate-running-process "$2" com.mbaniya.PrintConf "Review$screen" -host office.invalid
+        else
+          xcrun simctl launch --terminate-running-process "$2" com.mbaniya.PrintConf "Review$screen"
+        fi
         sleep 3
         xcrun simctl io "$2" screenshot "previews/ios-$mode-$screen.png"
       done

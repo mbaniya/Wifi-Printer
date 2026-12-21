@@ -163,6 +163,7 @@ struct PrintDesk: View {
                     #if !PRINT_SHARE
                     PhotosPicker(selection:$photo,matching:.images) { tile("wp2","Photos","Print images",.orange) }
                     Button { activeTool = .scan } label: { tile("wp3","Camera Scan","Use your phone",.mint) }
+                        .accessibilityIdentifier("dashboard.camera")
                     Button { scanSearch = true } label: { tile("wp4","Printer Scan","Use a scanner",.purple) }
                     #endif
                 }.buttonStyle(.plain).disabled(busy)
@@ -231,7 +232,7 @@ struct PrintDesk: View {
                 }
                 Button { tab=1 } label: { Label(host.isEmpty ? "Add Printer" : (profileName.isEmpty ? "My printer" : profileName),systemImage:"printer") }
                 if busy { ProgressView() }
-                Text(status).font(.subheadline).foregroundStyle(failed ? Color.red : Color.secondary)
+                if !host.isEmpty || failed { Text(status).font(.subheadline).foregroundStyle(failed ? Color.red : Color.secondary) }
                     if job != nil && trackedQueue == self.config().queueIdentity {
                         Button("Refresh job status") { send(.getJobAttributes) }.disabled(busy)
                     }
@@ -242,13 +243,15 @@ struct PrintDesk: View {
                 }
                 Section {
                     if document != nil {
-                        Text(filename).font(.headline)
+                        Text(filename).font(.headline).lineLimit(1)
                         Text(pdfPages.map { $0 == 1 ? "1 page" : "\($0) pages" } ?? "1 image")
                             .font(.subheadline).foregroundStyle(.secondary)
+                        DisclosureGroup("Page layout") {
                         if pdfPages != nil {
                             Toggle("Enlarge PDF content", isOn: $sheet.enlarge)
                             Text("Fits visible content to paper by removing excess blank margins. Turn off to preserve the original PDF layout.")
                                 .font(.caption).foregroundStyle(.secondary)
+                        }
                         }
                         Button("Full screen preview") { preview = true }
                         if let count = pdfPages, count > 1 {
@@ -265,8 +268,11 @@ struct PrintDesk: View {
                     }
                     if document != nil { layoutControls }
                 }.disabled(busy)
-                if document != nil || testPagePrepared {
-                Section {
+            }
+        .scrollContentBackground(.hidden).background(deskBackground)
+        .safeAreaInset(edge:.bottom) {
+            VStack(spacing:5) {
+                if host.isEmpty { Text("Choose a printer to print").font(.caption) }
                     Button {
                         if document != nil && (pdfPages ?? 1) == 1 && copies == 1 &&
                             wire == "IPP / IPPS" && transport != .ipp &&
@@ -278,12 +284,10 @@ struct PrintDesk: View {
                         }
                     } label: {
                         Label(document == nil ? "Print test page" : "Print",systemImage:"printer")
-                            .frame(maxWidth:.infinity).padding(.vertical,5)
+                            .frame(maxWidth:.infinity).padding(.vertical,9)
                     }.buttonStyle(.borderedProminent).disabled(busy || selectedPages.isEmpty || host.isEmpty)
-                } footer: { Text("Rendered on this device. Direct PDF preserves colour. Raster drivers print in black and white.") }
-                }
-            }
-        .scrollContentBackground(.hidden).background(deskBackground)
+            }.padding(.horizontal,16).padding(.vertical,8).background(.regularMaterial)
+        }
     }
     private var tabs: some View {
         TabView(selection:$tab) {
@@ -510,6 +514,10 @@ struct PrintDesk: View {
             restored = true
             #if targetEnvironment(simulator)
             let args=ProcessInfo.processInfo.arguments
+            if args.contains("ReviewOffice") || args.contains("ReviewPrinters") {
+                // Use an isolated Simulator profile, never edit the user's saved endpoint.
+                profileName="Office Printer"
+            }
             if args.contains("ReviewPrinters") { tab=1 }
             if args.contains("ReviewSettings") { showingSettings=true }
             #if !PRINT_SHARE

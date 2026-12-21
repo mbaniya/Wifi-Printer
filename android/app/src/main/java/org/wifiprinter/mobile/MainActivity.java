@@ -68,8 +68,17 @@ public class MainActivity extends Activity {
     }
     void row(LinearLayout parent,String text,Runnable tap){
         TextView v=action(text,tap);v.setGravity(Gravity.CENTER_VERTICAL);v.setPadding(dp(16),dp(10),dp(16),dp(10));
-        v.setCompoundDrawablesWithIntrinsicBounds(0,0,android.R.drawable.ic_media_next,0);
-        v.getCompoundDrawables()[2].setTint(muted);block(parent,v,3);
+        int glyph=text.startsWith("Theme")?android.R.drawable.ic_menu_today:
+            text.startsWith("Accent")?android.R.drawable.ic_menu_gallery:
+            text.startsWith("Text size")?android.R.drawable.ic_menu_edit:
+            text.startsWith("Privacy")?android.R.drawable.ic_lock_idle_lock:
+            text.startsWith("Help")?android.R.drawable.ic_menu_help:
+            text.startsWith("Developer")?android.R.drawable.ic_menu_manage:0;
+        android.graphics.drawable.Drawable left=glyph==0?symbol("Printers",accent):getDrawable(glyph).mutate();
+        left.setTint(accent);left.setBounds(0,0,dp(20),dp(20));
+        android.graphics.drawable.Drawable right=symbol("Next",muted);right.setBounds(0,0,dp(17),dp(17));
+        v.setCompoundDrawables(left,null,right,null);v.setCompoundDrawablePadding(dp(9));
+        v.setTextSize(15);block(parent,v,3);
     }
     void section(LinearLayout parent,String text){
         TextView v=type(text,17,true);v.setPadding(dp(4),dp(12),0,dp(7));parent.addView(v);
@@ -83,7 +92,7 @@ public class MainActivity extends Activity {
         root=column();root.setBackgroundColor(dark?0xff091220:0xfff6f8ff);
         root.setPadding(dp(15),dp(6),dp(15),dp(6));
         LinearLayout top=new LinearLayout(this);top.setGravity(Gravity.CENTER_VERTICAL);
-        heading=type("WiFi Printer",24,true);heading.setMinHeight(dp(56));heading.setGravity(Gravity.CENTER_VERTICAL);
+        heading=type("WiFi Printer",24,true);heading.setMinHeight(dp(compact()?48:56));heading.setGravity(Gravity.CENTER_VERTICAL);
         top.addView(heading,weight());
         gear=action("⚙",()->tab("Settings"));gear.setTextSize(25);gear.setContentDescription("Settings");gear.setMinWidth(dp(48));gear.setBackground(null);
         top.addView(gear);block(root,top,8);
@@ -98,7 +107,9 @@ public class MainActivity extends Activity {
         Bitmap bmp=Bitmap.createBitmap(dp(24),dp(24),Bitmap.Config.ARGB_8888);
         Canvas canvas=new Canvas(bmp);canvas.scale(bmp.getWidth()/24f,bmp.getHeight()/24f);
         Paint p=new Paint(Paint.ANTI_ALIAS_FLAG);p.setColor(color);p.setStrokeWidth(2);p.setStyle(Paint.Style.STROKE);p.setStrokeJoin(Paint.Join.ROUND);
-        if(name.equals("Home")){
+        if(name.equals("Next")){
+            canvas.drawLine(9,5,16,12,p);canvas.drawLine(16,12,9,19,p);
+        }else if(name.equals("Home")){
             Path h=new Path();h.moveTo(3,10);h.lineTo(12,3);h.lineTo(21,10);h.lineTo(21,21);h.lineTo(15,21);h.lineTo(15,14);h.lineTo(9,14);h.lineTo(9,21);h.lineTo(3,21);h.close();canvas.drawPath(h,p);
         }else if(name.equals("Printers")){
             canvas.drawRect(6,3,18,8,p);canvas.drawRoundRect(2,8,22,17,2,2,p);canvas.drawRect(6,14,18,21,p);
@@ -118,29 +129,30 @@ public class MainActivity extends Activity {
             }
         };
         hero.setWillNotDraw(false);hero.setClipToOutline(true);hero.setBackground(shape(dark?0xff152d5a:0xffe1e9ff,20));
-        hero.setGravity(Gravity.CENTER_VERTICAL);hero.setPadding(dp(16),dp(14),dp(6),dp(14));hero.setMinimumHeight(dp(160));
+        hero.setGravity(Gravity.CENTER_VERTICAL);hero.setPadding(dp(14),dp(9),dp(6),dp(9));hero.setMinimumHeight(dp(compact()?128:168));
         LinearLayout info=column();TextView title=type("",20,true),state=type("",15,false);
         String printer=val(nickname).isEmpty()?"My printer":val(nickname);
         boolean empty=val(host).isEmpty();title.setText(empty?"No printer":printer);state.setText(empty?"Set up to print":"Selected");
-        block(info,title,6);block(info,state,10);
+        block(info,title,4);block(info,state,6);
         if(main){
-            heroName=title;heroHint=state;heroSwitch=action("",()->tab("Printers"));heroSwitch.setTextColor(accent);
+            heroName=title;heroHint=state;heroSwitch=action("",()->tab("Printers"));heroSwitch.setTextColor(accent);heroSwitch.setMinHeight(dp(44));heroSwitch.setTextSize(15);
             info.addView(heroSwitch,new LinearLayout.LayoutParams(-2,-2));
         }
-        hero.addView(info,weight());hero.addView(art(0),new LinearLayout.LayoutParams(0,dp(118),1));return hero;
+        hero.addView(info,weight());hero.addView(art(0),new LinearLayout.LayoutParams(0,dp(compact()?97:132),1));return hero;
     }
+    boolean compact(){return getResources().getConfiguration().screenHeightDp<710 || getResources().getConfiguration().screenWidthDp<350;}
     void tile(LinearLayout line,int n,String title,String hint,int light,int night,Runnable tap){
-        LinearLayout box=column();box.setBackground(shape(dark?night:light,18));box.setPadding(dp(12),dp(8),dp(8),dp(14));
-        int height=Math.min(115,Math.max(80,(getResources().getConfiguration().screenHeightDp-570)/2));
+        LinearLayout box=column();box.setBackground(shape(dark?night:light,18));box.setPadding(dp(10),dp(6),dp(6),dp(10));
+        int height=Math.min(120,Math.max(55,(getResources().getConfiguration().screenHeightDp-(compact()?505:535))/2));
         box.addView(art(n),new LinearLayout.LayoutParams(-1,dp(height)));
-        box.addView(type(title,18,true));box.addView(type(hint,14,false));box.setContentDescription(title+", "+hint);
+        box.addView(type(title,compact()?16:18,true));box.addView(type(hint,compact()?13:15,false));box.setContentDescription(title+", "+hint);
         box.setFocusable(true);box.setOnClickListener(v->tap.run());
         LinearLayout.LayoutParams lp=weight();lp.height=-1;if(line.getChildCount()>0)lp.leftMargin=dp(11);line.addView(box,lp);
     }
     void buildDashboard(){
         dashboard=column();home.addView(dashboard,0);block(dashboard,banner(true),16);
         LinearLayout first=new LinearLayout(this),second=new LinearLayout(this);
-        if(getResources().getConfiguration().fontScale>1.35f || getResources().getConfiguration().screenWidthDp<350){
+        if(getResources().getConfiguration().fontScale>1.25f || getResources().getConfiguration().screenWidthDp<310){
             first.setOrientation(LinearLayout.VERTICAL);second.setOrientation(LinearLayout.VERTICAL);
         }
         tile(first,1,"Documents","Print a PDF",0xffd4eaff,0xff183958,()->openDocument("application/pdf"));
@@ -159,6 +171,7 @@ public class MainActivity extends Activity {
         boolean empty=val(host).isEmpty();
         String printer=empty?"No printer":val(nickname).isEmpty()?"My printer":val(nickname);
         heroName.setText(printer);heroHint.setText(empty?"Set up to print":"Selected");heroSwitch.setText(empty?"Add Printer":"⇄  Switch");
+        printAction.setText(empty?"Choose printer":input==null?"Print test page":"Print");
         previewTarget.setText(empty?"Add Printer":printer+"   ›");
         savedList.removeAllViews();block(savedList,banner(false),6);
         if(!empty){
@@ -177,6 +190,7 @@ public class MainActivity extends Activity {
                 restore(id);prefs.edit().putString("active",id).apply();printerEditor.setVisibility(View.GONE);updatePreview();refreshCards();
             });
         }
+        if(!ids.isEmpty()||!empty)row(savedList,"Remove a saved printer",()->chooseProfile(true));
     }
     void openEditor(){
         printerEditor.setVisibility(View.VISIBLE);
@@ -272,6 +286,12 @@ public class MainActivity extends Activity {
     final Runnable refreshSafety=new Runnable(){public void run(){refreshPrintSafety();safetyHandler.postDelayed(this,1000);}};
     final List<NsdManager.DiscoveryListener> listeners=new ArrayList<>();
     @Override public void onCreate(Bundle b){super.onCreate(b);
+        if(Build.VERSION.SDK_INT>=33){
+            getOnBackInvokedDispatcher().registerOnBackInvokedCallback(android.window.OnBackInvokedDispatcher.PRIORITY_DEFAULT,()->{
+                if(currentTab.equals("Home")&&documentPanel.getVisibility()!=View.VISIBLE)finish();
+                else onBackPressed();
+            });
+        }
         if(b!=null&&b.containsKey("capture"))capture=new File(new File(getCacheDir(),"camera"),b.getString("capture"));
         SharedPreferences safety=getSharedPreferences("print-safety",MODE_PRIVATE);printSafetyPrefs=safety;
         printStore=new PrintAttempt.Store(){
@@ -309,13 +329,23 @@ public class MainActivity extends Activity {
         documentPanel=column();home.addView(documentPanel);
         documentPanel.setVisibility(View.GONE);
         filename=label(documentPanel,name);
-        preview=new ImageView(this);preview.setAdjustViewBounds(true);documentPanel.addView(preview,new LinearLayout.LayoutParams(-1,dp(262)));
+        preview=new ImageView(this);preview.setAdjustViewBounds(true);documentPanel.addView(preview,new LinearLayout.LayoutParams(-1,dp(compact()?195:271)));
         previewTarget=action("Printer",()->tab("Printers"));block(documentPanel,previewTarget,6);
-        pageButtons=column();documentPanel.addView(pageButtons);
+        pageButtons=new LinearLayout(this);documentPanel.addView(pageButtons);
         button(pageButtons,"Previous page",()->{if(previewIndex>0){previewIndex--;updatePreview();}});
         button(pageButtons,"Next page",()->{if(previewIndex+1<pages){previewIndex++;updatePreview();}});
-        range=field(documentPanel,"Pages (e.g. 1,3-5; blank = all)","");copies=field(documentPanel,"Copies","1");copies.setInputType(2);
-        paper=spinner(documentPanel,new String[]{"A4","US Letter","A5"});
+        for(int i=0;i<2;i++)pageButtons.getChildAt(i).setLayoutParams(weight());
+        range=field(documentPanel,"Pages (e.g. 1,3-5; blank = all)","");LinearLayout copyBar=new LinearLayout(this);copyBar.setGravity(Gravity.CENTER_VERTICAL);
+        copyBar.addView(type("Copies",16,true),weight());
+        copyBar.addView(action("−",()->adjustCopies(-1)),new LinearLayout.LayoutParams(dp(48),-2));
+        copies=field(copyBar,"Copies","1");copies.setInputType(2);copies.setGravity(Gravity.CENTER);
+        copies.setLayoutParams(new LinearLayout.LayoutParams(dp(56),-2));
+        copyBar.addView(action("+",()->adjustCopies(1)),new LinearLayout.LayoutParams(dp(48),-2));
+        documentPanel.addView(copyBar);
+        LinearLayout sizes=new LinearLayout(this);sizes.setGravity(Gravity.CENTER_VERTICAL);
+        sizes.addView(type("Paper size",16,true),weight());
+        paper=spinner(sizes,new String[]{"A4","US Letter","A5"});paper.setLayoutParams(weight());
+        documentPanel.addView(sizes);
         options=column();
         row(documentPanel,"More options",()->options.setVisibility(options.getVisibility()==View.VISIBLE?View.GONE:View.VISIBLE));
         documentPanel.addView(options);options.setVisibility(View.GONE);
@@ -336,7 +366,10 @@ public class MainActivity extends Activity {
         printAction.setTextColor(0xffffffff);
         printAction.setBackgroundTintList(android.content.res.ColorStateList.valueOf(0xff254b94));
         printAction.setMinHeight((int)(56*getResources().getDisplayMetrics().density));
-        printAction.setOnClickListener(v->submit(true,false));
+        printAction.setOnClickListener(v->{
+            if(val(host).isEmpty()){tab("Printers");return;}
+            submit(true,false);
+        });
         root.addView(printAction,root.indexOfChild(nav));
         printAction.setBackground(shape(0xff075bd7,28));
         TextView add=action("+  Add Printer",this::newPrinter);
@@ -352,7 +385,8 @@ public class MainActivity extends Activity {
         remember=new CheckBox(this);remember.setText("Remember password securely");printerEditor.addView(remember);
         consent=new CheckBox(this);consent.setText("Allow unencrypted connection on trusted Wi-Fi");printerEditor.addView(consent);
         button(printerEditor,"Save settings",this::save);button(printerEditor,"Close editor",()->printerEditor.setVisibility(View.GONE));
-        row(settings,"Remove a saved printer",()->chooseProfile(true));
+
+        section(settings,"Other connections");
         row(settings,"USB printer",()->pickDirect(true));
         row(settings,"Bluetooth printer",()->pickDirect(false));
         status.setVisibility(View.GONE);
@@ -389,6 +423,10 @@ public class MainActivity extends Activity {
         buildDashboard();tab("Home");updatePreview();handleShare(getIntent());
         if((getApplicationInfo().flags & android.content.pm.ApplicationInfo.FLAG_DEBUGGABLE)!=0){
             String screen=getIntent().getStringExtra("review");
+            if(("Office".equals(screen)||"Printers".equals(screen))&&val(host).isEmpty()){
+                // An unsaved, non-routable target for the debug emulator. Never send a job.
+                host.setText("office.invalid");nickname.setText("Office Printer");refreshCards();
+            }
             if("Settings".equals(screen)||"Printers".equals(screen))tab(screen);
             if("Crop".equals(screen))startActivity(new Intent(this,ScanActivity.class).putExtra("sampleCrop",true));
             if("Preview".equals(screen)&&input==null)testSheet();
@@ -626,10 +664,16 @@ public class MainActivity extends Activity {
         }
         return result;
     }
+    void adjustCopies(int delta){
+        int n=1;
+        try{n=Integer.parseInt(val(copies));}catch(NumberFormatException ignored){}
+        copies.setText(String.valueOf(Math.max(1,Math.min(10,n+delta))));
+    }
     void updatePreview(){
         if(preview==null||fit==null||paper==null||color==null||scale==null||sides==null||rotate==null||economy==null||busy)return;
         filename.setText(name+" · page "+(previewIndex+1)+" of "+pages);
-        printAction.setText(input==null?"Print test page":"Print");
+        ((View)copies.getParent()).setVisibility(input==null?View.GONE:View.VISIBLE);
+        printAction.setText(val(host).isEmpty()?"Choose printer":input==null?"Print test page":"Print");
         pageButtons.setVisibility(pages>1?View.VISIBLE:View.GONE);
         range.setVisibility(pages>1?View.VISIBLE:View.GONE);
         fit.setVisibility(pdf?View.VISIBLE:View.GONE);
