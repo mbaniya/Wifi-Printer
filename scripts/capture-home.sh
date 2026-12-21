@@ -50,6 +50,13 @@ for mode in light dark large; do
         adb shell am start -S -W -n org.wifiprinter.mobile/.MainActivity --es review "$screen"
         sleep 2
         capture_android "previews/android-$mode-$screen.png"
+        if [[ $screen == Crop ]]; then
+          adb shell input swipe 168 490 219 520 3600 &
+          drag=$!
+          sleep 1
+          capture_android "previews/android-$mode-Magnifier.png"
+          wait "$drag"
+        fi
       done
     fi
   elif [[ $1 == ios ]]; then

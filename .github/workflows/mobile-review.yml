@@ -45,6 +45,7 @@ jobs:
             previews/
             android/app/build/outputs/apk/debug/*.apk
   iphone:
+    if: github.event_name != 'push' || !startsWith(github.event.head_commit.message, 'Android only -')
     runs-on: macos-15
     timeout-minutes: 35
     steps:

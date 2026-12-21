@@ -196,6 +196,29 @@ public class MainActivity extends Activity {
         printerEditor.setVisibility(View.VISIBLE);
         pageScroll.post(()->pageScroll.scrollTo(0,printerEditor.getTop()));
     }
+    private void previewSample(){
+        // Debug-only visual test input. This path never calls submit or saves a profile.
+        try(PdfDocument sample=new PdfDocument();ByteArrayOutputStream bytes=new ByteArrayOutputStream()){
+            for(int n=1;n<=3;n++){
+                PdfDocument.Page page=sample.startPage(new PdfDocument.PageInfo.Builder(595,842,n).create());
+                Canvas canvas=page.getCanvas();Paint brush=new Paint(Paint.ANTI_ALIAS_FLAG);
+                brush.setColor(0xff152748);brush.setTextSize(34);brush.setTypeface(Typeface.DEFAULT_BOLD);
+                canvas.drawText("Quarterly report",44,74,brush);
+                brush.setTextSize(19);canvas.drawText("Sample "+n,44,114,brush);
+                for(int k=0;k<5;k++){
+                    brush.setColor(0xff347af0);canvas.drawRect(52+100*k,355-k*46,113+100*k,390,brush);
+                    brush.setColor(0xffc8d2e9);canvas.drawRect(47,470+k*52,550,478+k*52,brush);
+                }
+                sample.finishPage(page);
+            }
+            sample.writeTo(bytes);input=bytes.toByteArray();
+            source=File.createTempFile("preview",".pdf",getCacheDir());
+            try(FileOutputStream out=new FileOutputStream(source)){out.write(input);}
+            pages=3;pdf=true;name="Quarterly report";previewIndex=0;updatePreview();showDocument();
+        }catch(IOException e){toast("Sample document unavailable");}
+    }
+
+
     void testSheet(){
         if(source!=null)source.delete();
         source=null;input=null;name="Test page";pdf=false;pages=1;previewIndex=0;
@@ -328,12 +351,12 @@ public class MainActivity extends Activity {
         resumePreview.setVisibility(View.GONE);
         documentPanel=column();home.addView(documentPanel);
         documentPanel.setVisibility(View.GONE);
-        filename=label(documentPanel,name);
+        filename=label(documentPanel,name);filename.setGravity(Gravity.CENTER);filename.setTextColor(muted);
         preview=new ImageView(this);preview.setAdjustViewBounds(true);documentPanel.addView(preview,new LinearLayout.LayoutParams(-1,dp(compact()?195:271)));
         previewTarget=action("Printer",()->tab("Printers"));block(documentPanel,previewTarget,6);
         pageButtons=new LinearLayout(this);documentPanel.addView(pageButtons);
-        button(pageButtons,"Previous page",()->{if(previewIndex>0){previewIndex--;updatePreview();}});
-        button(pageButtons,"Next page",()->{if(previewIndex+1<pages){previewIndex++;updatePreview();}});
+        button(pageButtons,"‹  Previous",()->{if(previewIndex>0){previewIndex--;updatePreview();}});
+        button(pageButtons,"Next  ›",()->{if(previewIndex+1<pages){previewIndex++;updatePreview();}});
         for(int i=0;i<2;i++)pageButtons.getChildAt(i).setLayoutParams(weight());
         range=field(documentPanel,"Pages (e.g. 1,3-5; blank = all)","");LinearLayout copyBar=new LinearLayout(this);copyBar.setGravity(Gravity.CENTER_VERTICAL);
         copyBar.addView(type("Copies",16,true),weight());
@@ -423,13 +446,13 @@ public class MainActivity extends Activity {
         buildDashboard();tab("Home");updatePreview();handleShare(getIntent());
         if((getApplicationInfo().flags & android.content.pm.ApplicationInfo.FLAG_DEBUGGABLE)!=0){
             String screen=getIntent().getStringExtra("review");
-            if(("Office".equals(screen)||"Printers".equals(screen))&&val(host).isEmpty()){
+            if(("Office".equals(screen)||"Printers".equals(screen)||"Preview".equals(screen))&&val(host).isEmpty()){
                 // An unsaved, non-routable target for the debug emulator. Never send a job.
                 host.setText("office.invalid");nickname.setText("Office Printer");refreshCards();
             }
             if("Settings".equals(screen)||"Printers".equals(screen))tab(screen);
             if("Crop".equals(screen))startActivity(new Intent(this,ScanActivity.class).putExtra("sampleCrop",true));
-            if("Preview".equals(screen)&&input==null)testSheet();
+            if("Preview".equals(screen)&&input==null)previewSample();
         }
     }
     void controls(){
