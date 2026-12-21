@@ -19,6 +19,8 @@ public class MainActivity extends Activity {
     EditText nickname;
     LinearLayout documentPanel, pageButtons;
     ScrollView pageScroll;
+    View resumePreview;
+    Button printAction;
     String currentTab = "Home";
 
     void openDocument(String mime) {
@@ -39,6 +41,7 @@ public class MainActivity extends Activity {
 
     void showDocument() {
         tab("Home");
+        resumePreview.setVisibility(View.GONE);
         documentPanel.setVisibility(View.VISIBLE);
         pageScroll.post(() -> pageScroll.scrollTo(0,documentPanel.getTop()));
     }
@@ -51,6 +54,7 @@ public class MainActivity extends Activity {
             tab("Home");
         } else if (documentPanel.getVisibility()==View.VISIBLE) {
             documentPanel.setVisibility(View.GONE);
+            if(input!=null)resumePreview.setVisibility(View.VISIBLE);
             pageScroll.scrollTo(0,0);
         } else super.onBackPressed();
     }
@@ -114,6 +118,8 @@ public class MainActivity extends Activity {
         button(home,"Resume preview",()->{
             if(input!=null)showDocument();else toast("Choose a document or photo first.");
         });
+        resumePreview=home.getChildAt(home.getChildCount()-1);
+        resumePreview.setVisibility(View.GONE);
         documentPanel=column();home.addView(documentPanel);
         documentPanel.setVisibility(View.GONE);
         filename=label(documentPanel,name);
@@ -135,7 +141,7 @@ public class MainActivity extends Activity {
             public void onNothingSelected(AdapterView<?> p){}
             public void onItemSelected(AdapterView<?> p,View v,int pos,long id){updatePreview();}
         });
-        Button printAction=new Button(this);
+        printAction=new Button(this);
         printAction.setText("Print");printAction.setAllCaps(false);printAction.setTextSize(18);
         printAction.setTextColor(0xffffffff);
         printAction.setBackgroundTintList(android.content.res.ColorStateList.valueOf(0xff254b94));
@@ -340,7 +346,7 @@ public class MainActivity extends Activity {
         if(pages<1||pages>20)throw new IOException("Use 1–20 pages.");
         if(!pdf){BitmapFactory.Options opt=new BitmapFactory.Options();opt.inJustDecodeBounds=true;BitmapFactory.decodeByteArray(input,0,input.length,opt);if(opt.outWidth<1||opt.outHeight<1)throw new IOException("Unsupported image.");}
         previewIndex=0;range.setText("");updatePreview();showDocument();
-    }catch(Exception e){if(source!=null)source.delete();input=null;pdf=false;pages=1;name="Test page";previewIndex=0;range.setText("");updatePreview();toast(e.getMessage());}}
+    }catch(Exception e){if(source!=null)source.delete();input=null;pdf=false;pages=1;name="Test page";previewIndex=0;range.setText("");documentPanel.setVisibility(View.GONE);resumePreview.setVisibility(View.GONE);updatePreview();toast(e.getMessage());}}
     JobOptions options(){
         return new JobOptions(paper.getSelectedItemPosition(),100-scale.getSelectedItemPosition()*5,
             rotate.isChecked(),economy.isChecked(),sides.getSelectedItemPosition(),color.getSelectedItemPosition());
@@ -407,6 +413,7 @@ public class MainActivity extends Activity {
     void updatePreview(){
         if(preview==null||fit==null||paper==null||color==null||scale==null||sides==null||rotate==null||economy==null||busy)return;
         filename.setText(name+" · page "+(previewIndex+1)+" of "+pages);
+        printAction.setText(input==null?"Print test page":"Print");
         pageButtons.setVisibility(pages>1?View.VISIBLE:View.GONE);
         range.setVisibility(pages>1?View.VISIBLE:View.GONE);
         fit.setVisibility(pdf?View.VISIBLE:View.GONE);
