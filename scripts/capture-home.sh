@@ -25,8 +25,16 @@ for mode in light dark large; do
     sleep 4
     xcrun simctl spawn "$2" launchctl list | grep -E '^[0-9]+[[:space:]].*com[.]mbaniya[.]PrintConf'
     xcrun simctl io "$2" screenshot "previews/ios-$mode.png"
+    if [[ $mode != large ]]; then
+      for screen in Printers Settings Preview; do
+        xcrun simctl launch --terminate-running-process "$2" com.mbaniya.PrintConf "Review$screen"
+        sleep 3
+        xcrun simctl io "$2" screenshot "previews/ios-$mode-$screen.png"
+      done
+    fi
   else
     exit 2
   fi
   test -s "previews/$1-$mode.png"
 done
+

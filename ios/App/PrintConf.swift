@@ -1,4 +1,5 @@
 import SwiftUI
+import Network
 import UniformTypeIdentifiers
 import PDFKit
 import UIKit
@@ -93,24 +94,141 @@ struct PrintDesk: View {
                     Button("Done",action:finish).disabled(busy)
                 }.padding(.horizontal)
             }
-            tabs.tint(PastelTheme.accent)
+            tabs.tint(accent)
         }
     }
-    private var tabs: some View {
-        TabView(selection: $tab) {
+    @State private var showingSettings = false
+    @State private var scanSearch = false
+    @State private var reviewing = false
+    @Environment(\.colorScheme) private var scheme
+    @AppStorage("palette") private var palette = 0
+    private var tones: [Color] { [.blue,.teal,.orange,.purple] }
+    private var accent: Color { tones.indices.contains(palette) ? tones[palette] : .blue }
+    private var dark: Bool { scheme == .dark }
+    private var deskBackground: Color { dark ? Color(red:0.035,green:0.065,blue:0.12) : Color(uiColor:.systemGroupedBackground) }
+
+    private func tile(_ image: String, _ name: String, _ hint: String, _ color: Color) -> some View {
+        VStack(alignment:.leading, spacing:3) {
+            Image(image).resizable().scaledToFit().frame(maxWidth:.infinity).frame(height:92).accessibilityHidden(true)
+            Text(name).font(.headline)
+            Text(hint).font(.subheadline).foregroundStyle(.secondary)
+        }
+        .foregroundStyle(Color.primary).frame(maxWidth:.infinity,alignment:.leading)
+        .padding(12).background(color.opacity(dark ? 0.26 : 0.16), in: RoundedRectangle(cornerRadius:18))
+        .contentShape(Rectangle())
+    }
+    private var printerBanner: some View {
+        HStack(spacing:0) {
+            VStack(alignment:.leading,spacing:10) {
+                Text(host.isEmpty ? "No printer" : (profileName.isEmpty ? "My printer" : profileName))
+                    .font(.title3.bold()).lineLimit(2)
+                Label(host.isEmpty ? "Set up to print" : "Selected", systemImage:host.isEmpty ? "plus.circle" : "checkmark.circle")
+                    .font(.subheadline)
+                if tab == 0 {
+                    Text(host.isEmpty ? "Add Printer" : "Switch").font(.subheadline.bold()).foregroundStyle(dark ? Color.white : Color.blue)
+                        .padding(.horizontal,13).padding(.vertical,8).background(dark ? Color.blue : Color.white,in:Capsule())
+                }
+            }
+            Spacer(minLength:0)
+            Image("wp0").resizable().scaledToFit().frame(maxWidth:150,maxHeight:125).accessibilityHidden(true)
+        }
+        .padding(16).frame(maxWidth:.infinity,minHeight:158)
+        .background {
+            ZStack {
+                LinearGradient(colors:dark ? [Color(red:0.08,green:0.14,blue:0.29),.blue.opacity(0.53)] : [.indigo.opacity(0.09),.blue.opacity(0.18)],startPoint:.topLeading,endPoint:.bottomTrailing)
+                Canvas { context,size in
+                    for k in 0...2 {
+                        let w=size.width, h=size.height, offset=CGFloat(k)*h*0.13
+                        var ridge=Path()
+                        ridge.move(to:CGPoint(x:0,y:h))
+                        for (x,y) in [(0.35,0.68),(0.55,0.37),(0.64,0.44),(0.86,0.14),(1.0,0.25),(1.0,1.0)] {
+                            ridge.addLine(to:CGPoint(x:w*CGFloat(x),y:h*CGFloat(y)+offset))
+                        }
+                        ridge.closeSubpath()
+                        context.fill(ridge,with:.color(.blue.opacity(0.14)))
+                    }
+                }
+            }
+        }.clipShape(RoundedRectangle(cornerRadius:20))
+    }
+    private var startScreen: some View {
+        ScrollView {
+            VStack(spacing:16) {
+                Button { tab = 1 } label: { printerBanner }.buttonStyle(.plain).disabled(busy)
+                LazyVGrid(columns:[GridItem(.adaptive(minimum:140),spacing:12)],spacing:12) {
+                    Button { picking=true } label: { tile("wp1","Documents","Print a PDF",.blue) }
+                    #if !PRINT_SHARE
+                    PhotosPicker(selection:$photo,matching:.images) { tile("wp2","Photos","Print images",.orange) }
+                    Button { activeTool = .scan } label: { tile("wp3","Camera Scan","Use your phone",.mint) }
+                    Button { scanSearch = true } label: { tile("wp4","Printer Scan","Use a scanner",.purple) }
+                    #endif
+                }.buttonStyle(.plain).disabled(busy)
+                if document != nil || testPagePrepared {
+                    Button("Resume preview") { reviewing=true }
+                }
+                if busy { ProgressView() }
+                if failed || lastOutcomeUnknown || job != nil { Text(status).font(.callout) }
+                if lastOutcomeUnknown { Button("Check printer queue") { tab=1 } }
+            }.padding(16)
+        }.background(deskBackground)
+    }
+
+    private var settingsScreen: some View {
         NavigationStack {
             Form {
-                Section {
-                    HStack(spacing:14) {
-                        Image(systemName:"printer.fill").font(.title).foregroundStyle(PastelTheme.accent)
-                        VStack(alignment:.leading,spacing:5) {
-                            Text(profileName.isEmpty ? (host.isEmpty ? "No printer configured" : host) : profileName).font(.headline)
-                            Text(status).font(.subheadline).foregroundStyle(failed ? Color.red : Color.secondary)
-                        }
+                Section("Appearance") {
+                    Picker(selection:$appearanceMode) {
+                        ForEach(["System","Light","Dark"],id:\.self) { Text($0) }
+                    } label: { Label("Theme",systemImage:"moon.fill") }
+                    HStack {
+                        Label("Accent colour",systemImage:"paintpalette")
                         Spacer()
-                        if busy { ProgressView() }
+                        ForEach(0..<4,id:\.self) { n in
+                            Button { palette=n } label: {
+                                Circle().fill(tones[n]).frame(width:26,height:26)
+                                    .overlay { if n == palette { Image(systemName:"checkmark").foregroundStyle(.white) } }
+                                    .frame(minWidth:32,minHeight:44)
+                            }.buttonStyle(.plain).accessibilityLabel(["Blue","Teal","Orange","Purple"][n])
+                        }
                     }
+                    Picker(selection:$largerPrintText) {
+                        Text("System").tag(false)
+                        Text("Large").tag(true)
+                    } label: { Label("Text size",systemImage:"textformat.size") }
+                }
+                Section("Printing") {
+                    Button { showingSettings=false; tab=1 } label: { Label("Default printer",systemImage:"printer") }
+                    NavigationLink { Form { layoutControls }.navigationTitle("Print preferences") } label: {
+                        Label("Print preferences",systemImage:"slider.horizontal.3")
+                    }
+                    #if !PRINT_SHARE
+                    Button { showingSettings=false; DispatchQueue.main.asyncAfter(deadline:.now()+0.4) { nativePrint() } } label: {
+                        Label("AirPrint",systemImage:"airplayaudio")
+                    }.disabled(busy || document == nil || selectedPages.isEmpty)
+                    #endif
+                }
+                Section("General") {
+                    DisclosureGroup { Text("Documents stay on this device until you print or share. Clear saved jobs in History.") } label: { Label("Privacy & storage",systemImage:"lock") }
+                    DisclosureGroup { Text("Join the same Wi-Fi as your printer. In Printers, search nearby or add a printer manually. A router may share printing without sharing scanning.") } label: { Label("Help & support",systemImage:"questionmark.circle") }
+                    DisclosureGroup { Text(detail.isEmpty ? "Open My Printers to check the connection." : detail).font(.caption).textSelection(.enabled) } label: { Label("Developer options",systemImage:"chevron.left.forwardslash.chevron.right") }
+                }
+            }.scrollContentBackground(.hidden).background(deskBackground).navigationTitle("Settings").navigationBarTitleDisplayMode(.inline)
+            .toolbar { ToolbarItem(placement:.cancellationAction) { Button("Done") { showingSettings=false } } }
+        }.tint(accent)
+    }
 
+    private var reviewScreen: some View {
+        Form {
+            Section {
+                if let document {
+                    RasterPreview(data:document,page:previewPage,sheet:sheet).frame(height:255)
+                    if let count=pdfPages, count>1 {
+                        Stepper("Page \(previewPage) of \(count)",value:$previewPage,in:1...count)
+                    }
+                }
+                Button { tab=1 } label: { Label(host.isEmpty ? "Add Printer" : (profileName.isEmpty ? "My printer" : profileName),systemImage:"printer") }
+                if busy { ProgressView() }
+                Text(status).font(.subheadline).foregroundStyle(failed ? Color.red : Color.secondary)
                     if job != nil && trackedQueue == self.config().queueIdentity {
                         Button("Refresh job status") { send(.getJobAttributes) }.disabled(busy)
                     }
@@ -119,23 +237,6 @@ struct PrintDesk: View {
                         Button("Printer queue and controls") { tab = 1 }.disabled(busy)
                     }
                 }
-                Section {
-                    Button(host.isEmpty ? "Add Printer" : "My Printers") { tab = 1 }
-                    Button { picking = true } label: {
-                        Label("Print Documents", systemImage: "doc.fill")
-                    }.listRowBackground(PastelTheme.blue)
-                    #if !PRINT_SHARE
-                    PhotosPicker(selection: $photo, matching: .images) {
-                        Label("Print Photos", systemImage: "photo")
-                    }.listRowBackground(PastelTheme.peach)
-                    Button { activeTool = .scan } label: {
-                        Label("Scan", systemImage: "doc.viewfinder")
-                    }.listRowBackground(PastelTheme.mint)
-                    if VNDocumentCameraViewController.isSupported {
-                        Button { scanning = true } label: { Label("Scan with camera",systemImage:"camera") }
-                    }
-                    #endif
-                }.disabled(busy)
                 Section {
                     if document != nil {
                         Text(filename).font(.headline)
@@ -146,7 +247,7 @@ struct PrintDesk: View {
                             Text("Fits visible content to paper by removing excess blank margins. Turn off to preserve the original PDF layout.")
                                 .font(.caption).foregroundStyle(.secondary)
                         }
-                        Button("Preview") { preview = true }
+                        Button("Full screen preview") { preview = true }
                         if let count = pdfPages, count > 1 {
                             DisclosureGroup("Pages: \(selectedPages.count) of \(count)") {
                                 Button("Select all") { selectedPages = Set(1...count) }
@@ -157,7 +258,7 @@ struct PrintDesk: View {
                                 }
                             }
                         }
-                        Button("Use test page instead") { prepareTestPage() }
+                        
                     }
                     if document != nil { layoutControls }
                 }.disabled(busy)
@@ -179,7 +280,34 @@ struct PrintDesk: View {
                 } footer: { Text("Rendered on this device. Direct PDF preserves colour. Raster drivers print in black and white.") }
                 }
             }
-            .scrollContentBackground(.hidden).background(PastelTheme.background)
+        .scrollContentBackground(.hidden).background(deskBackground)
+    }
+    private var tabs: some View {
+        TabView(selection:$tab) {
+        NavigationStack {
+            Group {
+                if reviewing { reviewScreen } else { startScreen }
+            }
+            .toolbar {
+                ToolbarItem(placement:.topBarLeading) {
+                    if reviewing {
+                        Button { reviewing=false } label: { Image(systemName:"chevron.left").accessibilityLabel("Home") }
+                    } else {
+                        Menu {
+                            Button("My Printers") { tab=1 }
+                            Button("Print history") { tab=2 }
+                            #if !PRINT_SHARE
+                            if VNDocumentCameraViewController.isSupported { Button("Quick camera scan") { scanning=true } }
+                            #endif
+                        } label: { Image(systemName:"line.3.horizontal").accessibilityLabel("Menu") }
+                    }
+                }
+                ToolbarItem(placement:.topBarTrailing) {
+                    Button { showingSettings=true } label: { Image(systemName:"gearshape").accessibilityLabel("Settings") }
+                }
+            }
+            .sheet(isPresented:$showingSettings) { settingsScreen }
+            .sheet(isPresented:$scanSearch) { AirScanList() }
             #if !PRINT_SHARE
             .navigationDestination(item: $activeTool) { tool in
                 switch tool {
@@ -188,7 +316,7 @@ struct PrintDesk: View {
                 }
             }
             #endif
-            .navigationTitle("WiFi Printer").navigationBarTitleDisplayMode(.inline).tint(PastelTheme.accent)
+            .navigationTitle(reviewing ? "Print preview" : "WiFi Printer").navigationBarTitleDisplayMode(.inline).tint(accent)
             .scrollDismissesKeyboard(.interactively)
             .onChange(of: photo) { _, item in
                 Task {
@@ -234,6 +362,16 @@ struct PrintDesk: View {
         }.tabItem { Label("Home", systemImage: "house") }.tag(0)
         NavigationStack {
             Form {
+                Section {
+                    printerBanner.listRowInsets(EdgeInsets()).listRowBackground(Color.clear)
+                    if !host.isEmpty && !showEditor {
+                        HStack {
+                            Button { editingProfileID=profiles.first(where:{$0.id.uuidString == preferred})?.id; showEditor=true } label: { Label("Edit",systemImage:"pencil") }
+                            Spacer()
+                            Button { prepareTestPage(); tab=0 } label: { Label("Test print",systemImage:"printer") }
+                        }.buttonStyle(.borderless)
+                    }
+                }.disabled(busy)
                 Section("Saved printers") {
                     if profiles.isEmpty { Text("No saved printers. Add or discover one below.").font(.subheadline).foregroundStyle(.secondary) }
                     ForEach(profiles) { p in
@@ -245,7 +383,7 @@ struct PrintDesk: View {
                                     Image(systemName: preferred == p.id.uuidString ? "checkmark.circle.fill" : "printer")
                                     VStack(alignment: .leading) {
                                         Text(p.name).font(.headline)
-                                        Text(p.host + ":" + p.port).font(.caption).foregroundStyle(.secondary)
+                                        Text(preferred == p.id.uuidString ? "Default" : "Saved").font(.caption).foregroundStyle(.secondary)
                                     }
                                 }
                             }.buttonStyle(.borderless)
@@ -257,8 +395,8 @@ struct PrintDesk: View {
                             } label: { Image(systemName: "ellipsis.circle").accessibilityLabel("Manage " + p.name) }
                         }
                     }
-                    Button { resetPrinter(); editingProfileID = nil; showEditor = true } label: { Label("Add printer", systemImage: "plus.circle") }
-                    Button { discovery.start(); showDiscovery = true } label: { Label("Discover printers", systemImage: "wifi") }
+                    Button { resetPrinter(); editingProfileID = nil; showEditor = true } label: { Label("Add Printer", systemImage: "plus").frame(maxWidth:.infinity).padding(.vertical,6) }.buttonStyle(.borderedProminent)
+                    Button { discovery.start(); showDiscovery = true } label: { Label("Find nearby printers", systemImage: "wifi") }
                 }.disabled(busy)
                 if showEditor {
                     Section(editingProfileID == nil ? "Add printer" : "Edit printer") {
@@ -297,7 +435,7 @@ struct PrintDesk: View {
                         }
                     }.disabled(busy)
                 }
-            }.scrollContentBackground(.hidden).background(PastelTheme.background).navigationTitle("Printers").navigationBarTitleDisplayMode(.inline)
+            }.scrollContentBackground(.hidden).background(deskBackground).navigationTitle("My Printers").navigationBarTitleDisplayMode(.inline)
             .confirmationDialog("Remove saved printer?", isPresented: Binding(get: { deletingProfile != nil }, set: { if !$0 { deletingProfile = nil } }), presenting: deletingProfile) { p in
                 Button("Remove printer and password", role: .destructive) {
                     LocalStore.removePassword(p.id.uuidString)
@@ -356,38 +494,28 @@ struct PrintDesk: View {
                     let number = info?["CFBundleVersion"] as? String ?? ""
                     Text("WiFi Printer \(version) (\(number))")
                 }
-            }.scrollContentBackground(.hidden).background(PastelTheme.background).navigationTitle("History").navigationBarTitleDisplayMode(.inline)
+            }.scrollContentBackground(.hidden).background(deskBackground).navigationTitle("History").navigationBarTitleDisplayMode(.inline)
         }.tabItem { Label("History", systemImage: "clock") }.tag(2)
-        NavigationStack {
-            Form {
-                Section("Appearance") {
-                    Picker("Theme", selection: $appearanceMode) {
-                        ForEach(["System", "Light", "Dark"], id: \.self) { Text($0) }
-                    }
-                    Toggle("Larger text", isOn: $largerPrintText)
-                }
-                if !detail.isEmpty {
-                    DisclosureGroup("Diagnostics") {
-                        Text(detail).font(.system(.caption,design:.monospaced)).textSelection(.enabled)
-                    }
-                }
-                Section("Privacy") {
-                    Text("Documents are processed on this device. Encrypted IPPS is preferred; legacy connections require explicit approval.")
-                }
-                #if !PRINT_SHARE
-                Section("Advanced") {
-                    Button("System AirPrint fallback") { nativePrint() }.disabled(busy || document == nil || selectedPages.isEmpty)
-                }
-                #endif
-                Section("About") {
-                    Text("WiFi Printer · local printing and document tools")
-                }
-            }.scrollContentBackground(.hidden).background(PastelTheme.background).navigationTitle("Settings").navigationBarTitleDisplayMode(.inline)
-        }.tabItem { Label("Settings", systemImage: "gearshape") }.tag(3)
-        }.tint(PastelTheme.accent)
+        }.tint(accent)
         .onAppear {
             guard !restored else { return }
             restored = true
+            #if targetEnvironment(simulator)
+            let args=ProcessInfo.processInfo.arguments
+            if args.contains("ReviewPrinters") { tab=1 }
+            if args.contains("ReviewSettings") { showingSettings=true }
+            if args.contains("ReviewPreview") {
+                let data=UIGraphicsPDFRenderer(bounds:CGRect(x:0,y:0,width:595,height:842)).pdfData { ctx in
+                    ctx.beginPage()
+                    ("Print sample" as NSString).draw(at:CGPoint(x:48,y:48),withAttributes:[.font:UIFont.boldSystemFont(ofSize:32)])
+                    for n in 1...5 {
+                        UIColor.systemBlue.setFill()
+                        UIBezierPath(rect:CGRect(x:48,y:CGFloat(100+n*54),width:CGFloat(60*n),height:32)).fill()
+                    }
+                }
+                try? accept(data,name:"Sample.pdf")
+            }
+            #endif
             // A persisted in-flight submission surviving a restart is not safe to retry.
             var repairedHistory = false
             for i in history.indices where history[i].status == "Sending" {
@@ -444,6 +572,7 @@ struct PrintDesk: View {
         }
         if document == nil { Text("Copies: 1 (test page)") }
         else { Stepper("Copies: \(copies)",value:$copies,in:1...10) }
+        DisclosureGroup("More options") {
         Stepper("Scale: \(sheet.percent)%",value:$sheet.percent,in:25...100,step:5)
         Toggle("Rotate content 90°",isOn:$sheet.rotate)
         if driver == "Brother raster" { Toggle("Save toner",isOn:$economy) }
@@ -455,6 +584,7 @@ struct PrintDesk: View {
                 ForEach(["Default","Colour","Monochrome"],id: \.self) { Text($0) }
             }
             Text("Use Check connection to see what the printer supports. Some servers ignore options. For duplex copies with odd page counts, send one copy at a time.").font(.caption)
+        }
         }
     }
     private func open(_ url: URL) {
@@ -474,7 +604,7 @@ struct PrintDesk: View {
                 throw PrintError.message("Choose a valid PDF or photo.")
             }
         }
-        document = data; filename = name; pdfPages = count; previewPage = 1
+        reviewing=true; testPagePrepared=false; document = data; filename = name; pdfPages = count; previewPage = 1
         selectedPages = Set(1...(count ?? 1)); copies = 1
         if let retry, retry.name == name, let selection = retry.selection, !selection.isEmpty,
            Set(selection).isSubset(of:selectedPages) {
@@ -494,7 +624,7 @@ struct PrintDesk: View {
         sides = "Default"; colour = "Default"; credentialEndpoint = endpoint
     }
     private func prepareTestPage() {
-        testPagePrepared = true
+        reviewing=true; testPagePrepared = true
         document = nil; filename = ""; pdfPages = nil; selectedPages = [1]; copies = 1
     }
     private var confirmationTitle: String {
@@ -758,6 +888,42 @@ struct PrintDesk: View {
                     recordResult(status,id:submissionID,name:title,pages:total)
                 } else { showError(error) }
             }
+        }
+    }
+}
+
+
+private struct AirScanList: View {
+    @State private var browsers: [NWBrowser] = []
+    @State private var names: [String:Set<String>] = [:]
+    @State private var searching=true
+    @Environment(\.dismiss) private var dismiss
+    var body: some View {
+        NavigationStack {
+            List {
+                if searching { ProgressView("Looking for AirScan scanners") }
+                let devices=Set(names.values.flatMap { $0 }).sorted()
+                ForEach(devices,id:\.self) { name in Label(name,systemImage:"scanner") }
+                if !searching && devices.isEmpty { Text("No scanners found. Check Local Network access and Wi-Fi. A USB router may only share printing.") }
+                Text("Discovery only. Use Camera Scan to capture pages in this version.").font(.footnote)
+            }.navigationTitle("Printer Scan")
+            .toolbar { Button("Done") { dismiss() } }
+        }.task {
+            for type in ["_uscan._tcp","_uscans._tcp"] {
+                let browser=NWBrowser(for:.bonjour(type:type,domain:nil),using:.tcp)
+                browser.browseResultsChangedHandler={ results,_ in
+                    let found=results.compactMap { result -> String? in
+                        if case let .service(name,_,_,_)=result.endpoint { return name }
+                        return nil
+                    }
+                    DispatchQueue.main.async { names[type]=Set(found) }
+                }
+                browsers.append(browser)
+                browser.start(queue:.main)
+            }
+            try? await Task.sleep(for:.seconds(8))
+            searching=false
+            for browser in browsers { browser.cancel() }
         }
     }
 }

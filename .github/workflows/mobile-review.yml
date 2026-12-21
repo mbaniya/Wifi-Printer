@@ -2,13 +2,10 @@ name: Mobile visual review
 on:
   push:
     branches: [feature/mobile-visual-review]
-  pull_request:
-    branches: [development/integrated-preview]
-    types: [opened, synchronize, reopened, ready_for_review]
   workflow_dispatch:
 concurrency:
   group: visual-review-${{ github.head_ref || github.ref_name }}
-  cancel-in-progress: true
+  cancel-in-progress: false
 permissions:
   contents: read
 jobs:
@@ -78,3 +75,4 @@ jobs:
           path: |
             previews/
             Simulator.zip
+
