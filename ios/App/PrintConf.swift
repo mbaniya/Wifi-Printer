@@ -52,6 +52,8 @@ struct PrintDesk: View {
     @State private var detail = ""
     @State private var status = "Ready to configure"
     @State private var failed = false
+    @AppStorage("appearanceMode") private var appearanceMode = "System"
+    @AppStorage("largerPrintText") private var largerPrintText = false
     @State private var tab = 0
     @State private var reveal = false
     @State private var copies = 1
@@ -66,7 +68,7 @@ struct PrintDesk: View {
     @State private var profiles: [SavedPrinter] = LocalStore.read("profiles", fallback: [])
     @State private var history: [PrintRecord] = LocalStore.read("history", fallback: [])
     #if !PRINT_SHARE
-    private enum Tool: Hashable { case scan, images, pdf, compress, ocr, batch }
+    private enum Tool: Hashable { case scan }
     @State private var activeTool: Tool?
     #endif
     @StateObject private var discovery = PrinterDiscovery()
@@ -107,9 +109,7 @@ struct PrintDesk: View {
                         Spacer()
                         if busy { ProgressView() }
                     }
-                    if !detail.isEmpty {
-                        Text(detail).font(.system(.caption,design:.monospaced)).textSelection(.enabled)
-                    }
+
                     if job != nil && trackedQueue == self.config().queueIdentity {
                         Button("Refresh job status") { send(.getJobAttributes) }.disabled(busy)
                     }
@@ -118,38 +118,26 @@ struct PrintDesk: View {
                         Button("Printer queue and controls") { tab = 1 }.disabled(busy)
                     }
                 }
-                #if !PRINT_SHARE
-                Section("Document tools") {
-                    LazyVGrid(columns: [GridItem(.adaptive(minimum: 132), spacing: 10)], spacing: 10) {
-                        Button { activeTool = .scan } label: { PastelToolTile(title: "Scan & library", symbol: "doc.viewfinder", colour: PastelTheme.mint) }
-                        Button { activeTool = .images } label: { PastelToolTile(title: "Image tools", symbol: "photo", colour: PastelTheme.blue) }
-                        Button { activeTool = .pdf } label: { PastelToolTile(title: "Merge & split PDF", symbol: "doc.on.doc", colour: PastelTheme.lavender) }
-                        Button { activeTool = .compress } label: { PastelToolTile(title: "Compress PDF", symbol: "arrow.down.right.and.arrow.up.left", colour: PastelTheme.peach) }
-                        Button { activeTool = .ocr } label: { PastelToolTile(title: "Extract text & OCR", symbol: "text.viewfinder", colour: PastelTheme.pink) }
-                        Button { activeTool = .batch } label: { PastelToolTile(title: "Batch images", symbol: "square.stack", colour: PastelTheme.mint) }
-                    }.buttonStyle(.plain)
-                }.listRowBackground(Color.clear)
-                #endif
-                Section("Recent jobs") {
-                    ForEach(history.prefix(3)) { r in
-                        VStack(alignment:.leading) { Text(r.name); Text("\(r.pages) pages • \(r.status)").font(.caption) }
-                    }
-                    Button("View all jobs") { tab = 2 }
-                }
-                Section("Quick actions") {
-                    Button("Printer setup") { tab = 1 }
+                Section {
+                    Button(host.isEmpty ? "Add Printer" : "My Printers") { tab = 1 }
+                    Button { picking = true } label: {
+                        Label("Print Documents", systemImage: "doc.fill")
+                    }.listRowBackground(PastelTheme.blue)
                     #if !PRINT_SHARE
-                    PhotosPicker(selection: $photo, matching: .images) { Label("Choose photo", systemImage: "photo") }
+                    PhotosPicker(selection: $photo, matching: .images) {
+                        Label("Print Photos", systemImage: "photo")
+                    }.listRowBackground(PastelTheme.peach)
+                    Button { activeTool = .scan } label: {
+                        Label("Scan", systemImage: "doc.viewfinder")
+                    }.listRowBackground(PastelTheme.mint)
                     if VNDocumentCameraViewController.isSupported {
-                        Button { scanning = true } label: { Label("Scan with camera",systemImage:"doc.viewfinder") }
+                        Button { scanning = true } label: { Label("Scan with camera",systemImage:"camera") }
                     }
                     #endif
                 }.disabled(busy)
-                Section("Document") {
-                    Button { picking = true } label: {
-                        Label(document == nil ? "Choose PDF or image" : filename,systemImage:"doc.badge.plus")
-                    }
+                Section {
                     if document != nil {
+                        Text(filename).font(.headline)
                         Text(pdfPages.map { $0 == 1 ? "1 page" : "\($0) pages" } ?? "1 image")
                             .font(.subheadline).foregroundStyle(.secondary)
                         if pdfPages != nil {
@@ -170,11 +158,11 @@ struct PrintDesk: View {
                         }
                         Button("Use test page instead") { prepareTestPage() }
                     }
-                    layoutControls
+                    if document != nil { layoutControls }
                 }.disabled(busy)
                 Section {
                     Button { confirm = true } label: {
-                        Label(document == nil ? "Print test page" : "Print document",systemImage:"printer")
+                        Label(document == nil ? "Print test page" : "Print",systemImage:"printer")
                             .frame(maxWidth:.infinity).padding(.vertical,5)
                     }.buttonStyle(.borderedProminent).disabled(busy || selectedPages.isEmpty || host.isEmpty)
                 } footer: { Text("Rendered on this device. Direct PDF preserves colour. Raster drivers print in black and white.") }
@@ -184,11 +172,7 @@ struct PrintDesk: View {
             .navigationDestination(item: $activeTool) { tool in
                 switch tool {
                 case .scan: ScanLibraryView()
-                case .images: ConversionDesk()
-                case .pdf: PDFDesk()
-                case .compress: PDFCompressionView()
-                case .ocr: OCRDesk()
-                case .batch: BatchImageDesk()
+
                 }
             }
             #endif
@@ -364,6 +348,17 @@ struct PrintDesk: View {
         }.tabItem { Label("History", systemImage: "clock") }.tag(2)
         NavigationStack {
             Form {
+                Section("Appearance") {
+                    Picker("Theme", selection: $appearanceMode) {
+                        ForEach(["System", "Light", "Dark"], id: \.self) { Text($0) }
+                    }
+                    Toggle("Larger text", isOn: $largerPrintText)
+                }
+                if !detail.isEmpty {
+                    DisclosureGroup("Diagnostics") {
+                        Text(detail).font(.system(.caption,design:.monospaced)).textSelection(.enabled)
+                    }
+                }
                 Section("Privacy") {
                     Text("Documents are processed on this device. Encrypted IPPS is preferred; legacy connections require explicit approval.")
                 }
@@ -412,7 +407,14 @@ struct PrintDesk: View {
         .onChange(of: config().queueIdentity) { _, current in
             if trackedQueue != current { job = nil; trackedRecord = nil; trackedQueue = nil }
         }
-        .onChange(of: tab) { _, _ in reveal = false }
+        .preferredColorScheme(appearanceMode == "System" ? nil : (appearanceMode == "Dark" ? .dark : .light))
+        .dynamicTypeSize((largerPrintText ? DynamicTypeSize.xxLarge : DynamicTypeSize.xSmall)...)
+        .onChange(of: tab) { _, destination in
+            reveal = false
+            #if !PRINT_SHARE
+            if destination != 0 { activeTool = nil }
+            #endif
+        }
     }
 
     @ViewBuilder private var layoutControls: some View {
