@@ -1,12 +1,34 @@
 #!/usr/bin/env bash
 set -euo pipefail
 mkdir -p previews
+# A resumed Activity can be obscured by a launcher error. Require window focus too.
+capture_android() {
+  local out=$1 focus i
+  for i in {1..12}; do
+    focus=$(adb shell dumpsys window windows | grep -m1 'mCurrentFocus=' || true)
+    if [[ -z $focus ]]; then
+      adb shell dumpsys window > "$RUNNER_TEMP/window.txt"
+      focus=$(grep -m1 'mCurrentFocus=' "$RUNNER_TEMP/window.txt" || true)
+    fi
+    case "$focus" in
+      *"Application Not Responding"*|*"Application Error"*|*"ANR in "*) ;;
+      *org.wifiprinter.mobile/*)
+        adb exec-out screencap -p > "$out"
+        test -s "$out"
+        return
+        ;;
+    esac
+    sleep 2
+  done
+  echo "App window is obscured, rejecting $out" >&2
+  exit 1
+}
 if [[ $1 == android ]]; then
   adb shell wm size 320x640
   adb shell wm density 160
   adb shell am start -S -W -n org.wifiprinter.mobile/.MainActivity
   sleep 3
-  adb exec-out screencap -p > previews/android-compact.png
+  capture_android previews/android-compact.png
   adb shell wm size 1080x2340
   adb shell wm density 420
 fi
@@ -22,12 +44,12 @@ for mode in light dark large; do
     sleep 4
     adb shell dumpsys activity activities > "$RUNNER_TEMP/activity.txt"
     grep -E 'ResumedActivity.*org.wifiprinter.mobile' "$RUNNER_TEMP/activity.txt"
-    adb exec-out screencap -p > "previews/android-$mode.png"
+    capture_android "previews/android-$mode.png"
     if [[ $mode != large ]]; then
       for screen in Office Printers Settings Preview Crop; do
         adb shell am start -S -W -n org.wifiprinter.mobile/.MainActivity --es review "$screen"
         sleep 2
-        adb exec-out screencap -p > "previews/android-$mode-$screen.png"
+        capture_android "previews/android-$mode-$screen.png"
       done
     fi
   elif [[ $1 == ios ]]; then

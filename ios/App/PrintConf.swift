@@ -110,11 +110,21 @@ struct PrintDesk: View {
     private var dark: Bool { scheme == .dark }
     private var deskBackground: Color { dark ? Color(red:0.035,green:0.065,blue:0.12) : Color(uiColor:.systemGroupedBackground) }
 
+    @Environment(\.dynamicTypeSize) private var readingSize
+    private func artwork(_ name:String) -> Image {
+        if let url=Bundle.main.url(forResource:name,withExtension:"png"),
+           let bytes=try? Data(contentsOf:url),
+           let icon=UIImage(data:bytes,scale:2) {
+            return Image(uiImage:icon.withRenderingMode(.alwaysOriginal))
+        }
+        let symbols=["wp0":"printer.fill","wp1":"doc.fill","wp2":"photo.fill","wp3":"camera.fill","wp4":"scanner"]
+        return Image(systemName:symbols[name] ?? "printer")
+    }
     private func tile(_ image: String, _ name: String, _ hint: String, _ color: Color) -> some View {
         VStack(alignment:.leading, spacing:3) {
-            Image(image).resizable().scaledToFit().frame(maxWidth:.infinity).frame(height:92).accessibilityHidden(true)
-            Text(name).font(.headline)
-            Text(hint).font(.subheadline).foregroundStyle(.secondary)
+            artwork(image).renderingMode(.original).resizable().scaledToFit().frame(maxWidth:.infinity).frame(height:110).accessibilityHidden(true)
+            Text(name).font(.headline).fixedSize(horizontal:false,vertical:true)
+            Text(hint).font(.subheadline).fixedSize(horizontal:false,vertical:true).foregroundStyle(.secondary)
         }
         .foregroundStyle(Color.primary).frame(maxWidth:.infinity,alignment:.leading)
         .padding(12).background(color.opacity(dark ? 0.26 : 0.16), in: RoundedRectangle(cornerRadius:18))
@@ -133,7 +143,7 @@ struct PrintDesk: View {
                 }
             }
             Spacer(minLength:0)
-            Image("wp0").resizable().scaledToFit().frame(maxWidth:150,maxHeight:125).accessibilityHidden(true)
+            artwork("wp0").renderingMode(.original).resizable().scaledToFit().frame(width:readingSize.isAccessibilitySize ? 78 : 148,height:122).accessibilityHidden(true)
         }
         .padding(16).frame(maxWidth:.infinity,minHeight:158)
         .background {
@@ -158,7 +168,7 @@ struct PrintDesk: View {
         ScrollView {
             VStack(spacing:16) {
                 Button { tab = 1 } label: { printerBanner }.buttonStyle(.plain).disabled(busy)
-                LazyVGrid(columns:[GridItem(.adaptive(minimum:140),spacing:12)],spacing:12) {
+                LazyVGrid(columns:[GridItem(.adaptive(minimum:readingSize >= .xxLarge ? 240 : 140),spacing:12)],spacing:12) {
                     Button { picking=true } label: { tile("wp1","Documents","Print a PDF",.blue) }
                     #if !PRINT_SHARE
                     PhotosPicker(selection:$photo,matching:.images) { tile("wp2","Photos","Print images",.orange) }
@@ -385,7 +395,7 @@ struct PrintDesk: View {
                     }
                 }.disabled(busy)
                 Section("Saved printers") {
-                    if profiles.isEmpty { Text("No saved printers. Add or discover one below.").font(.subheadline).foregroundStyle(.secondary) }
+                    if profiles.isEmpty { Text("Add a printer manually or search your network.").font(.subheadline).foregroundStyle(.secondary) }
                     ForEach(profiles) { p in
                         HStack {
                             Button {
