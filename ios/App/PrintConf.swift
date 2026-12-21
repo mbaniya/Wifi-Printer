@@ -49,6 +49,7 @@ struct PrintDesk: View {
     @State private var job: Int?
     @State private var busy = false
     @State private var confirm = false
+    @State private var testPagePrepared = false
     @State private var detail = ""
     @State private var status = "Ready to configure"
     @State private var failed = false
@@ -160,12 +161,23 @@ struct PrintDesk: View {
                     }
                     if document != nil { layoutControls }
                 }.disabled(busy)
+                if document != nil || testPagePrepared {
                 Section {
-                    Button { confirm = true } label: {
+                    Button {
+                        if document != nil && (pdfPages ?? 1) == 1 && copies == 1 &&
+                            wire == "IPP / IPPS" && transport != .ipp &&
+                            !lastOutcomeUnknown && history.first?.status.hasPrefix("Unknown outcome") != true &&
+                            history.first?.status.contains("outcome unknown") != true {
+                            send(.printJob)
+                        } else {
+                            confirm = true
+                        }
+                    } label: {
                         Label(document == nil ? "Print test page" : "Print",systemImage:"printer")
                             .frame(maxWidth:.infinity).padding(.vertical,5)
                     }.buttonStyle(.borderedProminent).disabled(busy || selectedPages.isEmpty || host.isEmpty)
                 } footer: { Text("Rendered on this device. Direct PDF preserves colour. Raster drivers print in black and white.") }
+                }
             }
             .scrollContentBackground(.hidden).background(PastelTheme.background)
             #if !PRINT_SHARE
@@ -397,6 +409,9 @@ struct PrintDesk: View {
             #endif
             tab = 0; preview = false; confirm = false; retry = nil; open(url)
         }
+        .onChange(of: document != nil) { _, loaded in
+            if loaded { testPagePrepared = false }
+        }
         .onChange(of: phase) { _, state in if state != .active { reveal = false } }
         .onChange(of: endpoint) { _, new in
             job = nil; suggestedDriver = nil; queueResults = []; queueLookupMessage = ""; detail = ""; reveal = false
@@ -479,6 +494,7 @@ struct PrintDesk: View {
         sides = "Default"; colour = "Default"; credentialEndpoint = endpoint
     }
     private func prepareTestPage() {
+        testPagePrepared = true
         document = nil; filename = ""; pdfPages = nil; selectedPages = [1]; copies = 1
     }
     private var confirmationTitle: String {
