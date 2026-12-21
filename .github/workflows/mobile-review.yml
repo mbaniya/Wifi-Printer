@@ -2,7 +2,13 @@ name: Mobile visual review
 on:
   push:
     branches: [feature/mobile-visual-review]
+  pull_request:
+    branches: [development/integrated-preview]
+    types: [opened, synchronize, reopened, ready_for_review]
   workflow_dispatch:
+concurrency:
+  group: visual-review-${{ github.head_ref || github.ref_name }}
+  cancel-in-progress: true
 permissions:
   contents: read
 jobs:
@@ -23,7 +29,7 @@ jobs:
           echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
           sudo udevadm control --reload-rules
           sudo udevadm trigger --name-match=kvm
-      - name: Run document regression on emulator
+      - name: Install debug APK and capture Android home
         uses: reactivecircus/android-emulator-runner@v2
         with:
           api-level: 35
@@ -34,7 +40,9 @@ jobs:
             gradle -p android :app:installDebug
             bash scripts/capture-home.sh android
       - uses: actions/upload-artifact@v4
+        if: ${{ !cancelled() }}
         with:
+          if-no-files-found: warn
           name: Android-preview
           path: |
             previews/
@@ -63,7 +71,9 @@ jobs:
           bash scripts/capture-home.sh ios "$device"
           ditto -c -k --keepParent ios/simulator-build/Build/Products/Debug-iphonesimulator/PrintConf.app Simulator.zip
       - uses: actions/upload-artifact@v4
+        if: ${{ !cancelled() }}
         with:
+          if-no-files-found: warn
           name: iPhone-preview
           path: |
             previews/
