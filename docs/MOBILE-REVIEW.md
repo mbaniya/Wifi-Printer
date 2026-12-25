@@ -1,24 +1,30 @@
 # Mobile review · draft 14
 
-Baseline 0.9.0 beta 1 build 6. Version unchanged. Do not distribute.
+[Native screenshots, design comparisons, build downloads and installation](visual-review/README.md)
 
-| Requirement | Status | Evidence or remaining check |
+## Requirements
+
+| Area | Status | Findings |
 |---|---|---|
-| Java payload regression | Completed and verified | StandardRasterTest passed locally with assertions enabled on Java 21. Synthetic PCL and PostScript only. |
-| Print attempt regression | Completed and verified | PrintAttemptTest passed locally with assertions enabled. Covers duplicate guard, persistence failures, unknown outcomes and test copy cap. |
-| Home and preview | Partially implemented | Home mixed jobs and tools with input controls. Separate document, photo and scan actions now lead into the existing flows. Compare against [concepts](wireframes/home-concepts.svg) after launch. |
-| Navigation and appearance | Partially implemented | Check Android Back after import and iOS Scan after tab changes. Check iOS theme and larger text across restarts. Android appearance controls remain open. |
-| Native screenshots and build artifacts | Blocked by missing environment or credentials | Linux workspace lacks Android SDK, KVM and Xcode. GitHub returned no runs for the app commits. Workflow YAML parsed and capture script passed bash -n. |
-| OCR removal | Partially implemented | Home entries removed. Dependencies and secondary flows still need review. |
-| Compression and merging | Deferred to a future phase | Home entries removed. |
-| Discovery, TLS, native integration, PDF dimensions, scanning, accessibility, security and release | Partially implemented | Existing code remains unverified. No physical or native coverage claimed. |
+| Android and iOS virtual builds | Completed and verified | Separate successful jobs. See linked captures and logs. |
+| Home layout | Completed and verified | Illustrated 2×2 layout in default light and dark captures. History and setup fields are off Home. |
+| Preview, navigation and appearance | Partially implemented | Pinned print action, separate settings, appearance controls and Back handling. Preview density differs. Check persistence, landscape, screen readers, focus and return after import. |
+| Printer management and queue | Partially implemented | Profile, test and queue controls available. Test edit, delete, retained profiles and status on real devices. |
+| Print regression tests | Completed and verified | Three Java test programs and 22 iOS tests passed. No physical outcome inferred. |
+| Discovery and transport | Partially implemented | Manual HTTP IPP remains available. IPPS, RAW 9100 and LPR/LPD are selectable on Android. Validate advertised services, TLS failures and compatible printer languages separately. |
+| Submission safety and privacy | Partially implemented | Duplicate and uncertain state guards covered by Java checks. Preserve explicit unencrypted consent. Check certificate failures, stored credentials and exposure of technical errors before shipping. |
+| External printing | Partially implemented | Android PrintService and iOS external file handoff remain open for end-to-end acceptance. |
+| Phone scan | Implemented, awaiting physical verification | Android perspective crop and magnification. iOS VisionKit and photo edge adjustment. Check camera, page order, corner zoom, rotation and PDF/image export. |
+| Network scan | Partially implemented | AirScan discovery only. Direct acquisition is outstanding. |
+| OCR removal | Partially implemented | Removed from Home. Full dependency removal unverified. |
+| Compression and merging | Deferred to a future phase | Excluded from Home. |
+| Performance and accessibility | Partially implemented | Compact and larger text captures reviewed. No measured speed or memory improvement claimed. Stress-test large PDFs and repeat scans. |
+| Signed upgrade and physical testing | Blocked by missing environment or credentials | No attached Brother, router or signed device upgrade test. Keep release on hold. |
 
-## Virtual review
+## Brother DCP-1510 and Nokia G-0425G-B
 
-On a branch push inspect Mobile visual review in Actions. Android-preview should contain the debug APK and screenshots. iPhone-preview should contain Simulator.zip and screenshots. Use isolated devices and synthetic files only. Never install this debug APK over a signed release holding saved profiles.
-
-The script currently targets launch screens only. Inspect light, dark and enlarged text captures for permission overlays and clipping. Repeat on small, standard and large devices, portrait and landscape. Capture printer setup, discovery, editing, file selection, single and multipage previews, photo controls, jobs, scan, corners, export, settings, diagnostics and recovery before approval.
-
-## Physical hold
-
-After native tests pass, check the existing saved HTTP queue and explicit consent on the same Wi-Fi. Check discovery separately. Use a single marked A4 sheet, one copy, and verify margins, orientation and queue state. Stop on blank output or unknown outcome and inspect the queue before any further submission. Check sharing from Files and Photos separately. Verify scanner exposure independently of printing.
+1. Keep the working install intact. For upgrade checks use the same app identifier and signing key on a test device. Verify saved settings and profiles after an in-place upgrade.
+2. On the same Wi-Fi check discovery first, then the known working manual IPP HTTP queue. Confirm consent. Test IPPS separately and avoid silent fallback.
+3. Preview one marked A4 sheet at one copy. Confirm scale, rotation, margins and job status. Stop on blank output or an uncertain result. Check the queue before any retry.
+4. Test Photos and Files handoff, cancellation, Back, page ranges and offline recovery separately. Check that normal screens hide technical logs.
+5. Scan two pages with the phone, adjust corners and reopen the export. Check scanner advertisement independently. A print queue alone cannot establish scan support.
