@@ -1,3 +1,14 @@
+# PR 14 virtual and physical test order
+
+1. Run the host transport, flatbed, encoder and Swift tests. Reject any automatic second submission on an unknown result.
+2. On a clean Android emulator check the service binding permission, ACTION_VIEW PDF and ACTION_SEND image handoff. Review the screen captures in both themes. Do not send jobs.
+3. On a clean iPhone Simulator review Home, scan library, settings and sample page navigation. Inspect the Share extension bundle independently of the signed sharing flow.
+4. Record limitations and obtain owner review before moving to the [physical checklist](MOBILE-REVIEW.md).
+5. Later, verify Android Files, Gallery, Google Photos, Chrome, a PDF viewer and Drive. Verify Files and Photos on iOS. Check cancellation before and after transmission. Confirm the expected profile, one page, one copy, correct paper size and no automatic retries.
+6. Exercise a real camera, a separate AirScan device, denied network access, certificate failure, a print-only router, saved profile migration and accessibility. Keep physical cases open until evidence is available.
+
+## Earlier test plan
+
 # WiFi Printer — Test plan
 Version 1.1 | 2026-12-18 | Candidate remediation: see test-results.md for execution status.
 ## Strategy
@@ -58,3 +69,4 @@ Android image-only PDF writer structural tests check page limits, object orderin
 | T38 | Synthetic large/corrupt files, protected PDF, cancellation, low memory/storage, rotation, 10 repeated operations and termination | Record timing/RSS/storage and crashes, original hashes intact, no duplicate job, no abandoned private temp. |
 
 For each execution retain case ID, requirement/defect, exact commit, fixture digest, environment (OS/device/toolchain, network simulated/physical), expected and actual outcome, status (Passed / Failed / Partially Verified / Blocked / Not Tested), date and log/artifact URL. Preserve baseline QA results. Run the supplied archive without disabling assertions and keep extra negative controls; no claim of native or physical testing from host harness. Test blank-page safety offline first (one copy, page count, payload framing and parity), then follow [physical-device-testing.md](physical-device-testing.md). Security/performance gates remain tracked even if CI is green.
+

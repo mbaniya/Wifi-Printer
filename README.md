@@ -17,6 +17,12 @@ The app renders documents on your phone and sends them to the selected printer. 
 
 **[v0.9.0 Beta 1 · Build 6](https://github.com/mbaniya/Wifi-Printer/releases/tag/v0.9.0-beta.1)** is available under **Releases → Assets**. Physical printing safety checks are pending. Use offline document tools for now.
 
+## Development preview · PR 14
+
+For the redesigned app use the [virtual review builds](docs/MOBILE-REVIEW.md) and [launch instructions](docs/RELEASE.md). The release links below point to the older published version. Use a clean emulator or simulator for this review.
+
+[Android system printing](docs/ANDROID-PRINT-SERVICE.md) · [iOS sharing](docs/IOS-INTEGRATION.md) · [Scanning](docs/SCANNING.md) · [Known issues](docs/KNOWN-ISSUES.md)
+
 ## Android APK
 
 **[Download WiFi-Printer.apk](https://github.com/mbaniya/Wifi-Printer/releases/download/v0.9.0-beta.1/WiFi-Printer.apk)** · Android 8 or later · 42.28 MB · Release signed
@@ -82,3 +88,4 @@ The [iOS workflow](.github/workflows/ios.yml) and [Android workflow](.github/wor
 ## Licence
 
 [GPL-2.0-or-later](LICENSE). The shared Brother encoder in `ios/Driver/brlaser`, the decoder in `tests/brdecode.cc` and `docs/brlaser.drv.in` derive from [Peter De Wachter’s brlaser](https://github.com/pdewacht/brlaser/tree/2a49e3287c70c254e7e3ac9dabe9d6a07218c3fa). WiFi Printer is an independent project.
+

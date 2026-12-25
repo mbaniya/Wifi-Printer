@@ -1,3 +1,17 @@
+# Virtual build verification · draft 14
+
+[Build records and artifacts](MOBILE-REVIEW.md) · [Native comparison](review-2/README.md)
+
+- Android 15 emulator passed three instrumentation cases. The package exposes a service guarded by BIND_PRINT_SERVICE, opens a one-page PDF via VIEW, and previews a JPEG via SEND. These checks exercise in-app handling. They do not prove a third-party app can complete a print job.
+- The initial Android test fixture used a PDF object as an automatically closeable resource and failed to compile. Explicit cleanup fixed the fixture. The tests passed on the rerun. The short-screen capture then prompted a preview-height correction.
+- Android host checks passed. Coverage includes 2,925 page-range combinations, 107 extended IPP checks, persistent uncertainty and duplicate protection, raster payloads and a local HTTP flatbed fixture. The fixture checks an initial busy response, a single job submission, origin pinning, a redirect, a malformed path and an invalid image marker. The iOS and Android scan request XML matched. There was no live scanner test.
+- The iPhone job passed 22 Swift core tests and two UI tests. The UI tests covered scan-library return, printer and settings navigation, forward and back page changes and returning Home. Simulator.zip contains the share extension. Signed sharing from Files or Photos remains open.
+- No physical printer, scanner, Wi-Fi router, camera, upgrade or signed release was exercised. The simulator captures use synthetic sample documents. The launch helpers are intended for an installed local SDK. This review ran the CI launch commands and syntax-checked the Mac helper, without running either desktop helper against a local SDK.
+- Compared emulator debug APKs from runs 18 and 21. Package size fell from 41.9 MiB to 12.3 MiB after OCR removal. No Tesseract assets or OCRActivity class reference was present in the final APK. This comparison measures package size only.
+
+
+## Earlier evidence
+
 # Verification ledger — 19 December 2026
 
 Release decision **Hold**. This record captures local execution and CI through bf40c71. Use the [PR checks](https://github.com/mbaniya/Wifi-Printer/pull/13/checks) for subsequent revisions. Do not combine jobs from different SHAs for acceptance.
@@ -71,3 +85,4 @@ H = host Java/C++ or Python logs above. S = Swift/Linux job above. A = baseline 
 | T36 | Bounded outputs, correct order, truthful failed/skipped counts, no source mutation. | Host count, byte and ZIP controls and Swift read limits passed. Full batch UI trials open. | H, S, D | Partially Verified |
 | T37 | Reviewed SBOM/advisories and license notices; native compatibility evidence; blockers recorded. | Lint exposed 12 errors, fixes applied. NDK installation then blocked lint rerun. Dependency review open. | CI above, D | Partially Verified |
 | T38 | Record timing/RSS/storage and crashes, original hashes intact, no duplicate job, no abandoned private temp. | Host timings recorded. Mobile stress and interruption trials outstanding. | H, D | Partially Verified |
+
