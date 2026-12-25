@@ -235,14 +235,33 @@ struct PrintDesk: View {
         Form {
             Section {
                 if let document {
-                    RasterPreview(data:document,page:previewPage,sheet:sheet).frame(height:255)
+                    Button { preview=true } label: {
+                        RasterPreview(data:document,page:previewPage,sheet:sheet)
+                            .frame(maxWidth:.infinity).frame(height:260)
+                            .shadow(color:.black.opacity(0.13),radius:6,y:3)
+                    }.buttonStyle(.plain).accessibilityLabel("Full screen preview")
+                        .listRowInsets(EdgeInsets()).listRowBackground(Color.clear)
                     if let count=pdfPages, count>1 {
-                        Stepper("Page \(previewPage) of \(count)",value:$previewPage,in:1...count)
+                        HStack(spacing:20) {
+                            Spacer()
+                            Button { previewPage-=1 } label: { Image(systemName:"chevron.left").frame(width:40,height:38) }.disabled(previewPage==1).accessibilityLabel("Previous page")
+                            Text("\(previewPage) of \(count)").monospacedDigit()
+                            Button { previewPage+=1 } label: { Image(systemName:"chevron.right").frame(width:40,height:38) }.disabled(previewPage==count).accessibilityLabel("Next page")
+                            Spacer()
+                        }.buttonStyle(.borderless).listRowBackground(Color.clear)
                     }
                 }
-                Button { tab=1 } label: { Label(host.isEmpty ? "Add Printer" : (profileName.isEmpty ? "My printer" : profileName),systemImage:"printer") }
+            } footer: { Text(filename).lineLimit(1).font(.caption) }
+            Section {
+                Button { tab=1 } label: {
+                    HStack {
+                        Label(host.isEmpty ? "Add Printer" : (profileName.isEmpty ? "My printer" : profileName),systemImage:"printer.fill")
+                        Spacer()
+                        Image(systemName:"chevron.right").font(.caption)
+                    }
+                }
                 if busy { ProgressView() }
-                if !host.isEmpty || failed { Text(status).font(.subheadline).foregroundStyle(failed ? Color.red : Color.secondary) }
+                if failed || (!host.isEmpty && status != "Ready for review") { Text(status).font(.subheadline).foregroundStyle(failed ? Color.red : Color.secondary) }
                     if job != nil && trackedQueue == self.config().queueIdentity {
                         Button("Refresh job status") { send(.getJobAttributes) }.disabled(busy)
                     }
@@ -250,20 +269,11 @@ struct PrintDesk: View {
                         Text("Check your printer and its queue before sending another job. No automatic retry was attempted.").font(.caption)
                         Button("Printer queue and controls") { tab = 1 }.disabled(busy)
                     }
-                }
-                Section {
                     if document != nil {
-                        Text(filename).font(.headline).lineLimit(1)
-                        Text(pdfPages.map { $0 == 1 ? "1 page" : "\($0) pages" } ?? "1 image")
-                            .font(.subheadline).foregroundStyle(.secondary)
-                        DisclosureGroup("Page layout") {
-                        if pdfPages != nil {
-                            Toggle("Enlarge PDF content", isOn: $sheet.enlarge)
-                            Text("Fits visible content to paper by removing excess blank margins. Turn off to preserve the original PDF layout.")
-                                .font(.caption).foregroundStyle(.secondary)
-                        }
-                        }
-                        Button("Full screen preview") { preview = true }
+                        Stepper(value:$copies,in:1...10) { Label("Copies   \(copies)",systemImage:"doc.on.doc") }
+                        Picker(selection:$sheet.paper) {
+                            ForEach(Paper.allCases,id: \.self) { Text($0.title).tag($0) }
+                        } label: { Label("Paper size",systemImage:"doc") }
                         if let count = pdfPages, count > 1 {
                             DisclosureGroup("Pages: \(selectedPages.count) of \(count)") {
                                 Button("Select all") { selectedPages = Set(1...count) }
@@ -274,16 +284,17 @@ struct PrintDesk: View {
                                 }
                             }
                         }
-                        
+
                     }
-                    if document != nil { layoutControls }
+                    if document != nil { advancedOptions }
                 }.disabled(busy)
             }
         .scrollContentBackground(.hidden).background(deskBackground)
         .safeAreaInset(edge:.bottom) {
             VStack(spacing:5) {
-                if host.isEmpty { Text("Choose a printer to print").font(.caption) }
+
                     Button {
+                        if host.isEmpty { tab=1; return }
                         if document != nil && (pdfPages ?? 1) == 1 && copies == 1 &&
                             wire == "IPP / IPPS" && transport != .ipp &&
                             !lastOutcomeUnknown && history.first?.status.hasPrefix("Unknown outcome") != true &&
@@ -293,9 +304,9 @@ struct PrintDesk: View {
                             confirm = true
                         }
                     } label: {
-                        Label(document == nil ? "Print test page" : "Print",systemImage:"printer")
+                        Label(host.isEmpty ? "Choose printer" : document == nil ? "Print test page" : "Print",systemImage:"printer.fill").font(.headline)
                             .frame(maxWidth:.infinity).padding(.vertical,9)
-                    }.buttonStyle(.borderedProminent).disabled(busy || selectedPages.isEmpty || host.isEmpty)
+                    }.buttonStyle(.borderedProminent).buttonBorderShape(.capsule).disabled(busy || selectedPages.isEmpty)
             }.padding(.horizontal,16).padding(.vertical,8).background(.regularMaterial)
         }
     }
@@ -324,7 +335,10 @@ struct PrintDesk: View {
                 }
             }
             .sheet(isPresented:$showingSettings) { settingsScreen }
-            .sheet(isPresented:$scanSearch) { AirScanList() }
+            .sheet(isPresented:$scanSearch) { AirScanList { data in
+                do { try accept(data,name:"Flatbed scan.jpg"); tab=0 }
+                catch { showError(error) }
+            } }
             #if !PRINT_SHARE
             .navigationDestination(item: $activeTool) { tool in
                 switch tool {
@@ -394,8 +408,8 @@ struct PrintDesk: View {
                         }.buttonStyle(.borderless)
                     }
                 }.disabled(busy)
-                Section("Saved printers") {
-                    if profiles.isEmpty { Text("Add a printer manually or search your network.").font(.subheadline).foregroundStyle(.secondary) }
+                Section(profiles.isEmpty ? "Connect" : "Saved printers") {
+                    if profiles.isEmpty && host.isEmpty { Text("Add a printer manually or search your network.").font(.subheadline).foregroundStyle(.secondary) }
                     ForEach(profiles) { p in
                         HStack {
                             Button {
@@ -433,8 +447,7 @@ struct PrintDesk: View {
                     }.disabled(busy)
                 }
                 if !host.isEmpty {
-                    Section("Selected printer") {
-                        Text(profileName.isEmpty ? host : profileName).font(.headline)
+                    Section("Printer controls") {
                         if wire != "IPP / IPPS" || transport == .ipp {
                             Text(allowPlain ? "Unencrypted connection approved for this session" : "Legacy connection: approval required").font(.caption)
                             Toggle("Allow unencrypted connection", isOn: $allowPlain)
@@ -444,7 +457,7 @@ struct PrintDesk: View {
                             NavigationLink("Live print queue") { LivePrinterQueue(config: config()).id(config().queueIdentity) }
                         }
                         #endif
-                        DisclosureGroup("Advanced diagnostics", isExpanded: $showDiagnostics) {
+                        DisclosureGroup("Developer options", isExpanded: $showDiagnostics) {
                             Button("Check connection") { send(.getPrinterAttributes) }
                             if wire == "IPP / IPPS" && transport == .ipp { Button("Probe encrypted IPPS") { probeIPPS() } }
                             if let suggestedDriver {
@@ -524,7 +537,7 @@ struct PrintDesk: View {
             restored = true
             #if targetEnvironment(simulator)
             let args=ProcessInfo.processInfo.arguments
-            if args.contains("ReviewOffice") || args.contains("ReviewPrinters") {
+            if args.contains("ReviewPreview") || args.contains("ReviewOffice") || args.contains("ReviewPrinters") {
                 // Use an isolated Simulator profile, never edit the user's saved endpoint.
                 profileName="Office Printer"
             }
@@ -535,14 +548,20 @@ struct PrintDesk: View {
             #endif
             if args.contains("ReviewPreview") {
                 let data=UIGraphicsPDFRenderer(bounds:CGRect(x:0,y:0,width:595,height:842)).pdfData { ctx in
+                    for page in 1...3 {
                     ctx.beginPage()
-                    ("Print sample" as NSString).draw(at:CGPoint(x:48,y:48),withAttributes:[.font:UIFont.boldSystemFont(ofSize:32)])
+                    ("Quarterly report · Q\(page)" as NSString).draw(at:CGPoint(x:48,y:48),withAttributes:[.font:UIFont.boldSystemFont(ofSize:32)])
                     for n in 1...5 {
-                        UIColor.systemBlue.setFill()
+                        UIColor(red:0.11,green:0.39,blue:0.98,alpha:CGFloat(n)/5).setFill()
                         UIBezierPath(rect:CGRect(x:48,y:CGFloat(100+n*54),width:CGFloat(60*n),height:32)).fill()
                     }
+                    for n in 0..<9 {
+                        UIColor.lightGray.setFill()
+                        ctx.cgContext.fill(CGRect(x:48,y:CGFloat(495+n*30),width:n%3==2 ? 325:475,height:8))
+                    }
+                    }
                 }
-                try? accept(data,name:"Sample.pdf")
+                try? accept(data,name:"Quarterly report.pdf")
             }
             #endif
             // A persisted in-flight submission surviving a restart is not safe to retry.
@@ -564,6 +583,7 @@ struct PrintDesk: View {
             #if !PRINT_SHARE
             activeTool = nil
             #endif
+            showingSettings=false; scanSearch=false; picking=false
             tab = 0; preview = false; confirm = false; retry = nil; open(url)
         }
         .onChange(of: document != nil) { _, loaded in
@@ -593,15 +613,19 @@ struct PrintDesk: View {
         Picker("Paper",selection:$sheet.paper) {
             ForEach(Paper.allCases,id: \.self) { Text($0.title).tag($0) }
         }
+        if document == nil { Text("Copies: 1 (test page)") }
+        else { Stepper("Copies: \(copies)",value:$copies,in:1...10) }
+        advancedOptions
+    }
+    private var advancedOptions: some View {
+        DisclosureGroup("More options") {
+        if pdfPages != nil { Toggle("Enlarge PDF content",isOn:$sheet.enlarge) }
         if driver != "Direct PDF" {
             Picker("Resolution",selection:$dpi) {
                 Text("300 dpi").tag(300)
                 Text("600 dpi").tag(600)
             }
         }
-        if document == nil { Text("Copies: 1 (test page)") }
-        else { Stepper("Copies: \(copies)",value:$copies,in:1...10) }
-        DisclosureGroup("More options") {
         Stepper("Scale: \(sheet.percent)%",value:$sheet.percent,in:25...100,step:5)
         Toggle("Rotate content 90°",isOn:$sheet.rotate)
         if driver == "Brother raster" { Toggle("Save toner",isOn:$economy) }
@@ -922,37 +946,3 @@ struct PrintDesk: View {
 }
 
 
-private struct AirScanList: View {
-    @State private var browsers: [NWBrowser] = []
-    @State private var names: [String:Set<String>] = [:]
-    @State private var searching=true
-    @Environment(\.dismiss) private var dismiss
-    var body: some View {
-        NavigationStack {
-            List {
-                if searching { ProgressView("Looking for AirScan scanners") }
-                let devices=Set(names.values.flatMap { $0 }).sorted()
-                ForEach(devices,id:\.self) { name in Label(name,systemImage:"scanner") }
-                if !searching && devices.isEmpty { Text("No scanners found. Check Local Network access and Wi-Fi. A USB router may only share printing.") }
-                Text("Discovery only. Use Camera Scan to capture pages in this version.").font(.footnote)
-            }.navigationTitle("Printer Scan")
-            .toolbar { Button("Done") { dismiss() } }
-        }.task {
-            for type in ["_uscan._tcp","_uscans._tcp"] {
-                let browser=NWBrowser(for:.bonjour(type:type,domain:nil),using:.tcp)
-                browser.browseResultsChangedHandler={ results,_ in
-                    let found=results.compactMap { result -> String? in
-                        if case let .service(name,_,_,_)=result.endpoint { return name }
-                        return nil
-                    }
-                    DispatchQueue.main.async { names[type]=Set(found) }
-                }
-                browsers.append(browser)
-                browser.start(queue:.main)
-            }
-            try? await Task.sleep(for:.seconds(8))
-            searching=false
-            for browser in browsers { browser.cancel() }
-        }
-    }
-}

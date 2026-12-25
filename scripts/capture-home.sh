@@ -78,7 +78,7 @@ for mode in light dark large; do
     xcrun simctl io "$2" screenshot "previews/ios-$mode.png"
     if [[ $mode != large ]]; then
       for screen in Office Printers Settings Preview Crop; do
-        if [[ $screen == Office || $screen == Printers ]]; then
+        if [[ $screen == Office || $screen == Printers || $screen == Preview ]]; then
           xcrun simctl launch --terminate-running-process "$2" com.mbaniya.PrintConf "Review$screen" -host office.invalid
         else
           xcrun simctl launch --terminate-running-process "$2" com.mbaniya.PrintConf "Review$screen"

@@ -75,12 +75,13 @@ struct EdgeEditor: View {
                 GeometryReader { geo in editor(geo.size) }.padding(16)
                 Text(warning.isEmpty ? "Drag the corners to fit the page" : warning)
                 HStack {
-                    Button("Cancel") { close() }
+                    Button("Cancel") { close() }.buttonStyle(.bordered)
                     Spacer()
                     Button { rotation=(rotation+1)%4 } label: { Label(rotation==0 ? "Rotate" : "\(rotation*90)°",systemImage:"rotate.right") }
+                        .buttonStyle(.bordered)
                     Spacer()
                     Button("Done") { apply() }.buttonStyle(.borderedProminent)
-                }.padding()
+                }.padding().background(.thinMaterial)
             }.navigationTitle("Adjust edges").navigationBarTitleDisplayMode(.inline)
                 .toolbar { Button("Reset") { points=Self.initial;rotation=0 } }
                 .disabled(processing)

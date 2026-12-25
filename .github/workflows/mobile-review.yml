@@ -10,6 +10,7 @@ permissions:
   contents: read
 jobs:
   android:
+    if: github.event_name != 'push' || !startsWith(github.event.head_commit.message, 'iOS only -')
     runs-on: ubuntu-latest
     timeout-minutes: 35
     steps:
