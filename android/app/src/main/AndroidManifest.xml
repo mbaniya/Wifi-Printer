@@ -5,6 +5,10 @@
     <uses-permission android:name="android.permission.BLUETOOTH" android:maxSdkVersion="30"/>
     <uses-permission android:name="android.permission.BLUETOOTH_CONNECT"/>
     <application android:label="WiFi Printer" android:icon="@drawable/logo" android:allowBackup="false" android:usesCleartextTraffic="true" android:theme="@style/WifiPrinterTheme">
+        <service android:name=".SavedPrinterService" android:label="WiFi Printer"
+            android:permission="android.permission.BIND_PRINT_SERVICE" android:exported="true">
+            <intent-filter><action android:name="android.printservice.PrintService"/></intent-filter>
+        </service>
         <provider android:name="androidx.core.content.FileProvider" android:authorities="${applicationId}.capture" android:exported="false" android:grantUriPermissions="true">
             <meta-data android:name="android.support.FILE_PROVIDER_PATHS" android:resource="@xml/capture"/>
         </provider>
@@ -20,3 +24,4 @@
         </activity>
     </application>
 </manifest>
+

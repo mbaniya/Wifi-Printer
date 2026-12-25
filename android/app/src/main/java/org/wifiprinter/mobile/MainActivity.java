@@ -14,6 +14,8 @@ import java.util.*;
 import java.util.concurrent.*;
 
 public class MainActivity extends Activity {
+    CheckBox publishPrinter;
+    TextView serviceState, pageCount, pageRange;
     Spinner paper,scale,sides,color;
     CheckBox rotate,economy;
     EditText nickname;
@@ -73,6 +75,7 @@ public class MainActivity extends Activity {
             text.startsWith("Text size")?android.R.drawable.ic_menu_edit:
             text.startsWith("Privacy")?android.R.drawable.ic_lock_idle_lock:
             text.startsWith("Help")?android.R.drawable.ic_menu_help:
+            text.startsWith("More options")?android.R.drawable.ic_menu_preferences:
             text.startsWith("Developer")?android.R.drawable.ic_menu_manage:0;
         android.graphics.drawable.Drawable left=glyph==0?symbol("Printers",accent):getDrawable(glyph).mutate();
         left.setTint(accent);left.setBounds(0,0,dp(20),dp(20));
@@ -172,11 +175,17 @@ public class MainActivity extends Activity {
         String printer=empty?"No printer":val(nickname).isEmpty()?"My printer":val(nickname);
         heroName.setText(printer);heroHint.setText(empty?"Set up to print":"Selected");heroSwitch.setText(empty?"Add Printer":"⇄  Switch");
         printAction.setText(empty?"Choose printer":input==null?"Print test page":"Print");
-        previewTarget.setText(empty?"Add Printer":printer+"   ›");
+        previewTarget.setText(empty?"Add Printer":printer);
         savedList.removeAllViews();block(savedList,banner(false),6);
         if(!empty){
             LinearLayout actions=new LinearLayout(this);
-            actions.addView(action("Edit",this::openEditor),weight());actions.addView(action("Test print",this::testSheet),weight());
+            TextView edit=action("Edit",this::openEditor);
+            TextView test=action("Test print",this::testSheet);
+            edit.setTextColor(accent);test.setTextColor(accent);
+            edit.setCompoundDrawablesWithIntrinsicBounds(android.R.drawable.ic_menu_edit,0,0,0);
+            edit.getCompoundDrawables()[0].setTint(accent);
+            test.setCompoundDrawablesWithIntrinsicBounds(symbol("Printers",accent),null,null,null);
+            actions.addView(edit,weight());actions.addView(test,weight());
             block(savedList,actions,8);
         }
         SharedPreferences prefs=getPreferences(0);
@@ -190,7 +199,7 @@ public class MainActivity extends Activity {
                 restore(id);prefs.edit().putString("active",id).apply();printerEditor.setVisibility(View.GONE);updatePreview();refreshCards();
             });
         }
-        if(!ids.isEmpty()||!empty)row(savedList,"Remove a saved printer",()->chooseProfile(true));
+
     }
     void openEditor(){
         printerEditor.setVisibility(View.VISIBLE);
@@ -239,13 +248,35 @@ public class MainActivity extends Activity {
         appearance("theme","Theme","System","Light","Dark");
         appearance("accent","Accent colour","Blue","Mint","Peach","Lavender");
         appearance("size","Text size","System","Large");
+        LinearLayout palette=new LinearLayout(this);palette.setGravity(Gravity.CENTER);
+        for(int n=0;n<4;n++){
+            int position=n;
+            boolean selected=getSharedPreferences("appearance",0).getInt("accent",0)==n;
+            TextView tone=action(selected?"✓":"",()->{
+                getSharedPreferences("appearance",0).edit().putInt("accent",position).apply();
+                if(input!=null||printerEditor.getVisibility()==View.VISIBLE)toast("Applies next launch.");
+                else recreate();
+            });
+            tone.setContentDescription(new String[]{"Blue","Mint","Peach","Lavender"}[n]);
+            tone.setSelected(selected);tone.setTextColor(0xff152747);
+            tone.setBackground(shape(new int[]{0xff91baff,0xff89e7d5,0xffffc59b,0xffd0b6ff}[n],24));
+            LinearLayout.LayoutParams params=new LinearLayout.LayoutParams(dp(48),dp(48));
+            params.setMargins(dp(6),dp(4),dp(6),dp(4));palette.addView(tone,params);
+        }
+        preferences.addView(palette,3);
         section(preferences,"Printing");
         row(preferences,"Default printer",()->tab("Printers"));
-        row(preferences,"System printing",()->{
+        row(preferences,"Android print service",()->{
+            new AlertDialog.Builder(this).setTitle("Print from other apps")
+            .setMessage("Edit a saved IPP printer, enable Show in Android Print and save. Then turn on WiFi Printer in Android printing settings. Open a PDF in another app and choose Print.")
+            .setNegativeButton("Close",null).setPositiveButton("Open settings",(dialog,which)->{
+
             try{startActivity(new Intent(android.provider.Settings.ACTION_PRINT_SETTINGS));}
             catch(ActivityNotFoundException e){toast("Printing settings unavailable.");}
+            }).show();
         });
-        row(preferences,"Print via Android",this::systemPrint);
+        serviceState=(TextView)preferences.getChildAt(preferences.getChildCount()-1);
+
         section(preferences,"General");
         row(preferences,"Privacy & storage",()->new AlertDialog.Builder(this).setTitle("On this device").setMessage("Documents are prepared locally. Clear job records in History. Use encrypted IPPS when available.").setPositiveButton("OK",null).show());
         row(preferences,"Help & support",()->new AlertDialog.Builder(this).setTitle("Printer setup").setMessage("Connect to the same Wi-Fi. In Printers, find nearby printers or add your router queue manually.").setPositiveButton("OK",null).show());
@@ -254,13 +285,27 @@ public class MainActivity extends Activity {
     void findScanners(){
         stopDiscovery();
         NsdManager manager=(NsdManager)getSystemService(NSD_SERVICE);
-        Set<String> matches=new TreeSet<>();
+        Map<String,NsdServiceInfo> matches=new TreeMap<>();
         AlertDialog dialog=new AlertDialog.Builder(this).setTitle("Printer Scan").setMessage("Searching for AirScan scanners…").setNegativeButton("Close",null).show();
         dialog.setOnDismissListener(d->stopDiscovery());
         Runnable finish=()->{
             if(!dialog.isShowing())return;
             stopDiscovery();
-            dialog.setMessage((matches.isEmpty()?"No scanners found. A router may share printing only.":android.text.TextUtils.join("\n",matches))+"\n\nDiscovery only. Use Camera Scan to capture pages in this version.");
+            if(matches.isEmpty()){dialog.setMessage("No AirScan scanners found. A USB router may share only printing.");return;}
+            dialog.dismiss();
+            String[] names=matches.keySet().toArray(new String[0]);
+            new AlertDialog.Builder(this).setTitle("Select flatbed scanner").setItems(names,(d,index)->{
+                boolean tls=names[index].endsWith(" · TLS");
+                manager.resolveService(matches.get(names[index]),new NsdManager.ResolveListener(){
+                    public void onResolveFailed(NsdServiceInfo i,int code){runOnUiThread(()->toast("Scanner unavailable."));}
+                    public void onServiceResolved(NsdServiceInfo i){runOnUiThread(()->{
+                        if(isDestroyed()||isFinishing())return;
+                        new AlertDialog.Builder(MainActivity.this).setTitle("Scan one page?")
+                            .setMessage("Place a page on the glass. Use trusted Wi-Fi. "+(tls?"":"This scan will travel unencrypted."))
+                            .setNegativeButton("Cancel",null).setPositiveButton(tls?"Scan":"Allow once",(d2,z)->readScanner(i,tls)).show();
+                    });}
+                });
+            }).setNegativeButton("Cancel",null).show();
         };
         for(String type:new String[]{"_uscan._tcp.","_uscans._tcp."}){
             NsdManager.DiscoveryListener listener=new NsdManager.DiscoveryListener(){
@@ -268,13 +313,41 @@ public class MainActivity extends Activity {
                 public void onDiscoveryStopped(String s){}
                 public void onStartDiscoveryFailed(String s,int code){}
                 public void onStopDiscoveryFailed(String s,int code){}
-                public void onServiceFound(NsdServiceInfo info){runOnUiThread(()->matches.add(info.getServiceName()));}
-                public void onServiceLost(NsdServiceInfo info){runOnUiThread(()->matches.remove(info.getServiceName()));}
+                public void onServiceFound(NsdServiceInfo info){runOnUiThread(()->matches.put(info.getServiceName()+(type.contains("uscans")?" · TLS":" · HTTP"),info));}
+                public void onServiceLost(NsdServiceInfo info){runOnUiThread(()->matches.remove(info.getServiceName()+(type.contains("uscans")?" · TLS":" · HTTP")));}
             };
             try{manager.discoverServices(type,NsdManager.PROTOCOL_DNS_SD,listener);listeners.add(listener);}
             catch(RuntimeException ignored){}
         }
         pageScroll.postDelayed(finish,6500);
+    }
+    void readScanner(NsdServiceInfo info,boolean tls){
+        if(busy)return;
+        busy=true;
+        AlertDialog progress=new AlertDialog.Builder(this).setTitle("Scanning…").setMessage("Receiving one page from the flatbed.").setCancelable(false).show();
+        executor.execute(()->{
+            File temp=null;
+            try{
+                byte[] jpeg=Flatbed.scan(Flatbed.endpoint(info,tls));
+                temp=File.createTempFile("flatbed",".jpg",getCacheDir());
+                try(FileOutputStream out=new FileOutputStream(temp)){out.write(jpeg);}
+                File result=temp;
+                runOnUiThread(()->{
+                    try{
+                        busy=false;
+                        if(isDestroyed())return;
+                        progress.dismiss();
+                        load(Uri.fromFile(result));
+                    }finally{result.delete();}
+                });
+            }catch(Exception error){
+                if(temp!=null)temp.delete();
+                runOnUiThread(()->{
+                    busy=false;
+                    if(!isDestroyed()){progress.dismiss();toast("No page received. Check the scanner and 300 dpi colour JPEG support.");}
+                });
+            }
+        });
     }
     void showDocument() {
         resumePreview.setVisibility(View.GONE);
@@ -354,23 +427,53 @@ public class MainActivity extends Activity {
         documentPanel.setVisibility(View.GONE);
         filename=label(documentPanel,name);filename.setGravity(Gravity.CENTER);filename.setTextColor(muted);
         preview=new ImageView(this);preview.setAdjustViewBounds(true);documentPanel.addView(preview,new LinearLayout.LayoutParams(-1,dp(compact()?195:271)));
-        previewTarget=action("Printer",()->tab("Printers"));block(documentPanel,previewTarget,6);
-        pageButtons=new LinearLayout(this);documentPanel.addView(pageButtons);
-        button(pageButtons,"‹  Previous",()->{if(previewIndex>0){previewIndex--;updatePreview();}});
-        button(pageButtons,"Next  ›",()->{if(previewIndex+1<pages){previewIndex++;updatePreview();}});
-        for(int i=0;i<2;i++)pageButtons.getChildAt(i).setLayoutParams(weight());
-        range=field(documentPanel,"Pages (e.g. 1,3-5; blank = all)","");LinearLayout copyBar=new LinearLayout(this);copyBar.setGravity(Gravity.CENTER_VERTICAL);
+        preview.setElevation(dp(4));
+        preview.setScaleType(ImageView.ScaleType.FIT_CENTER);
+        pageButtons=new LinearLayout(this);
+        pageButtons.setGravity(Gravity.CENTER);
+        block(documentPanel,pageButtons,6);
+        TextView previous=action("‹",()->{if(previewIndex>0){previewIndex--;updatePreview();}});
+        previous.setContentDescription("Previous page");
+        TextView next=action("›",()->{if(previewIndex+1<pages){previewIndex++;updatePreview();}});
+        next.setContentDescription("Next page");
+        pageButtons.addView(previous,new LinearLayout.LayoutParams(dp(48),-2));
+        pageCount=type("",15,true);pageCount.setPadding(dp(18),0,dp(18),0);
+        pageButtons.addView(pageCount);
+        pageButtons.addView(next,new LinearLayout.LayoutParams(dp(48),-2));
+        previewTarget=action("Printer",()->tab("Printers"));
+        previewTarget.setGravity(Gravity.CENTER_VERTICAL);
+        previewTarget.setCompoundDrawablesWithIntrinsicBounds(symbol("Printers",accent),null,symbol("Next",muted),null);
+        previewTarget.setCompoundDrawablePadding(dp(12));
+        block(documentPanel,previewTarget,4);
+        LinearLayout copyBar=new LinearLayout(this);copyBar.setGravity(Gravity.CENTER_VERTICAL);
         copyBar.addView(type("Copies",16,true),weight());
         copyBar.addView(action("−",()->adjustCopies(-1)),new LinearLayout.LayoutParams(dp(48),-2));
         copies=field(copyBar,"Copies","1");copies.setInputType(2);copies.setGravity(Gravity.CENTER);
         copies.setLayoutParams(new LinearLayout.LayoutParams(dp(56),-2));
         copyBar.addView(action("+",()->adjustCopies(1)),new LinearLayout.LayoutParams(dp(48),-2));
-        documentPanel.addView(copyBar);
+        copyBar.setBackground(shape(surface,14));copyBar.setPadding(dp(12),0,dp(4),0);
+        block(documentPanel,copyBar,4);
         LinearLayout sizes=new LinearLayout(this);sizes.setGravity(Gravity.CENTER_VERTICAL);
         sizes.addView(type("Paper size",16,true),weight());
         paper=spinner(sizes,new String[]{"A4","US Letter","A5"});paper.setLayoutParams(weight());
-        documentPanel.addView(sizes);
+        sizes.setMinimumHeight(dp(48));sizes.setPadding(dp(12),0,dp(4),0);sizes.setBackground(shape(surface,14));
+        block(documentPanel,sizes,4);
+        pageRange=action("Pages     All",()->{
+            EditText entry=new EditText(this);entry.setHint("1,3-5 or blank for all");entry.setText(val(range));
+            new AlertDialog.Builder(this).setTitle("Choose pages").setView(entry).setNegativeButton("Cancel",null)
+                .setPositiveButton("Apply",(d,index)->{
+                    try{
+                        JobOptions.select(val(entry),pages);
+                        range.setText(val(entry));updatePreview();
+                    }catch(IOException error){toast("Check the page numbers.");}
+                }).show();
+        });
+        pageRange.setGravity(Gravity.CENTER_VERTICAL);
+        pageRange.setCompoundDrawablesWithIntrinsicBounds(null,null,symbol("Next",muted),null);
+        block(documentPanel,pageRange,4);
+        range=new EditText(this);
         options=column();
+        row(options,"Print via Android",this::systemPrint);
         row(documentPanel,"More options",()->options.setVisibility(options.getVisibility()==View.VISIBLE?View.GONE:View.VISIBLE));
         documentPanel.addView(options);options.setVisibility(View.GONE);
         fit=new CheckBox(this);fit.setText("Enlarge PDF content");fit.setChecked(true);options.addView(fit);fit.setOnCheckedChangeListener((v,c)->updatePreview());
@@ -388,7 +491,7 @@ public class MainActivity extends Activity {
         printAction=new Button(this);
         printAction.setText("Print");printAction.setAllCaps(false);printAction.setTextSize(18);
         printAction.setTextColor(0xffffffff);
-        printAction.setBackgroundTintList(android.content.res.ColorStateList.valueOf(0xff254b94));
+        printAction.setBackgroundTintList(null);
         printAction.setMinHeight((int)(56*getResources().getDisplayMetrics().density));
         printAction.setOnClickListener(v->{
             if(val(host).isEmpty()){tab("Printers");return;}
@@ -408,8 +511,13 @@ public class MainActivity extends Activity {
         show=new CheckBox(this);show.setText("Show password");printerEditor.addView(show);show.setOnCheckedChangeListener((v,c)->password.setInputType(c?145:129));
         remember=new CheckBox(this);remember.setText("Remember password securely");printerEditor.addView(remember);
         consent=new CheckBox(this);consent.setText("Allow unencrypted connection on trusted Wi-Fi");printerEditor.addView(consent);
+        publishPrinter=new CheckBox(this);
+        publishPrinter.setText("Show in Android Print · saved HTTP approval also applies to future unencrypted background jobs");
+        printerEditor.addView(publishPrinter);
         button(printerEditor,"Save settings",this::save);button(printerEditor,"Close editor",()->printerEditor.setVisibility(View.GONE));
 
+        section(settings,"Manage");
+        row(settings,"Remove a saved printer",()->chooseProfile(true));
         section(settings,"Other connections");
         row(settings,"USB printer",()->pickDirect(true));
         row(settings,"Bluetooth printer",()->pickDirect(false));
@@ -459,6 +567,7 @@ public class MainActivity extends Activity {
     void controls(){
         int m=protocol.getSelectedItemPosition(),d=driver.getSelectedItemPosition();
         for(View v:new View[]{user,password,remember,show})v.setVisibility(m<2?View.VISIBLE:View.GONE);
+        publishPrinter.setVisibility(m<2?View.VISIBLE:View.GONE);
         consent.setVisibility(m!=1&&m<4?View.VISIBLE:View.GONE);
         port.setVisibility(m<4?View.VISIBLE:View.GONE);
         path.setVisibility(m<2||m==3?View.VISIBLE:View.GONE);
@@ -516,6 +625,7 @@ public class MainActivity extends Activity {
         credentialEndpoint=endpoint();
         String saved=Secrets.load(this,id,credentialEndpoint);
         password.setText(saved);remember.setChecked(!saved.isEmpty());
+        publishPrinter.setChecked(p.getBoolean(k+"service",false));
         consent.setChecked(false);show.setChecked(false);loading=false;
         status.setText(val(host).isEmpty()?"Choose a document or configure a printer.":"Selected · "+val(nickname)+" "+val(host));
     }
@@ -534,7 +644,7 @@ public class MainActivity extends Activity {
             new AlertDialog.Builder(this).setTitle("Remove "+names[i]+" and its password?").setNegativeButton("Cancel",null)
             .setPositiveButton("Remove",(d,w)->{
                 Secrets.clear(this,id);SharedPreferences.Editor edit=p.edit();
-                for(String key:new String[]{"host","port","user","path","name","protocol","driver","paper"})edit.remove(profileKey(id,key));
+                for(String key:new String[]{"host","port","user","path","name","protocol","driver","paper","service","plainService"})edit.remove(profileKey(id,key));
                 ids.remove(id);ids.remove("");edit.putStringSet("ids",new HashSet<>(ids));
                 if(id.equals(p.getString("active","")))edit.remove("active");
                 edit.apply();if(id.equals(active))restore();refreshCards();
@@ -548,6 +658,10 @@ public class MainActivity extends Activity {
             if(protocol.getSelectedItemPosition()==4)throw new IOException("Select USB again after reconnecting. Device addresses can change.");
             int n=Integer.parseInt(val(port));if(n<1||n>65535)throw new IOException("Invalid port");
             SharedPreferences p=getPreferences(0);
+            boolean publish=publishPrinter.isChecked()&&protocol.getSelectedItemPosition()<2;
+            if(publish&&driver.getSelectedItemPosition()==5)throw new IOException("Choose a printer language first.");
+            if(publish&&!val(user).isEmpty()&&(!remember.isChecked()||password.length()==0))throw new IOException("Remember credentials for background printing.");
+            if(publish&&protocol.getSelectedItemPosition()==0&&!consent.isChecked())throw new IOException("Approve unencrypted IPP for background jobs or turn off Android Print.");
             String id=active.isEmpty()&&!p.contains("host")?UUID.randomUUID().toString():active;
             String k=profileKey(id,"");
             if(remember.isChecked()&&protocol.getSelectedItemPosition()<2&&!val(user).isEmpty())Secrets.save(this,id,endpoint(),password.getText().toString());
@@ -555,6 +669,7 @@ public class MainActivity extends Activity {
             Set<String> ids=new HashSet<>(p.getStringSet("ids",Collections.emptySet()));if(!id.isEmpty())ids.add(id);
             p.edit().putStringSet("ids",ids).putString("active",id).putString(k+"name",val(nickname))
               .putString(k+"host",val(host)).putString(k+"port",val(port)).putString(k+"path",val(path))
+              .putBoolean(k+"service",publish).putBoolean(k+"plainService",publish&&protocol.getSelectedItemPosition()==0&&consent.isChecked())
               .putString(k+"user",val(user)).putInt(k+"protocol",protocol.getSelectedItemPosition())
               .putInt(k+"driver",driver.getSelectedItemPosition()).putInt(k+"paper",paper.getSelectedItemPosition()).apply();
             active=id;status.setText("Saved · "+val(nickname)+" "+val(host));printerEditor.setVisibility(View.GONE);refreshCards();pageScroll.scrollTo(0,0);toast("Saved locally");
@@ -592,7 +707,12 @@ public class MainActivity extends Activity {
         if(capture!=null)saved.putString("capture",capture.getName());
         super.onSaveInstanceState(saved);
     }
-    @Override protected void onResume(){super.onResume();safetyHandler.removeCallbacks(refreshSafety);safetyHandler.post(refreshSafety);
+    @Override protected void onResume(){super.onResume();
+        if(Build.VERSION.SDK_INT>=33){
+            PrintManager pm=getSystemService(PrintManager.class);
+            if(pm!=null)serviceState.setText("Android print service   ·   "+(pm.isPrintServiceEnabled(new ComponentName(this,SavedPrinterService.class))?"On":"Off"));
+        }
+        safetyHandler.removeCallbacks(refreshSafety);safetyHandler.post(refreshSafety);
         if(history!=null){String saved=getPreferences(0).getString("jobs","No jobs");history.setText(saved);}}
     @Override protected void onPause(){safetyHandler.removeCallbacks(refreshSafety);show.setChecked(false);super.onPause();}
     void refreshPrintSafety(){
@@ -629,65 +749,7 @@ public class MainActivity extends Activity {
         return new JobOptions(paper.getSelectedItemPosition(),100-scale.getSelectedItemPosition()*5,
             rotate.isChecked(),economy.isChecked(),sides.getSelectedItemPosition(),color.getSelectedItemPosition());
     }
-    Matrix fitMatrix(int w,int h,int width,int height,JobOptions layout,int angle,boolean mirror) {
-        float pad=width/40f;
-        boolean swap=angle%180!=0;
-        float zoom=Math.min((width-2*pad)/(swap?h:w),(height-2*pad)/(swap?w:h))*layout.percent/100f;
-        Matrix m=new Matrix();
-        m.setTranslate(-w/2f,-h/2f);m.postScale(mirror?-zoom:zoom,zoom);
-        m.postRotate(angle);m.postTranslate(width/2f,height/2f);return m;
-    }
-    Bitmap render(int n,int width,int height,boolean enlarge,JobOptions layout)throws Exception{
-        Bitmap result=Bitmap.createBitmap(width,height,Bitmap.Config.ARGB_8888);
-        result.eraseColor(Color.WHITE);Canvas canvas=new Canvas(result);Paint paint=new Paint(3);
-        int angle=layout.rotate?90:0;
-        if(input==null){paint.setColor(Color.BLACK);paint.setTextSize(width/20f);canvas.drawText("WiFi Printer — test page",width/30f,height/6f,paint);return result;}
-        if(pdf){
-            try(PdfRenderer r=new PdfRenderer(ParcelFileDescriptor.open(source,ParcelFileDescriptor.MODE_READ_ONLY));PdfRenderer.Page page=r.openPage(n)){
-                Matrix m=fitMatrix(page.getWidth(),page.getHeight(),width,height,layout,angle,false);
-                page.render(result,null,m,PdfRenderer.Page.RENDER_MODE_FOR_PRINT);
-                if(enlarge){
-                    int[] line=new int[width];int left=width,top=height,right=-1,bottom=-1;
-                    for(int y=0;y<height;y++){
-                        result.getPixels(line,0,width,0,y,width,1);
-                        for(int x=0;x<width;x++){
-                            int v=line[x];
-                            if(Color.red(v)<245||Color.green(v)<245||Color.blue(v)<245){
-                                left=Math.min(left,x);right=Math.max(right,x);top=Math.min(top,y);bottom=Math.max(bottom,y);
-                            }
-                        }
-                    }
-                    if(right-left>=3&&bottom-top>=3){
-                        float pad=width/40f;
-                        float zoom=Math.min(12f,Math.min((width-2*pad)/(right-left+1),(height-2*pad)/(bottom-top+1))*layout.percent/108f);
-                        if(zoom>1.12f){
-                            result.eraseColor(Color.WHITE);m.postScale(zoom,zoom);
-                            m.postTranslate(width/2f-(left+right+1)*zoom/2f,height/2f-(top+bottom+1)*zoom/2f);
-                            page.render(result,null,m,PdfRenderer.Page.RENDER_MODE_FOR_PRINT);
-                        }
-                    }
-                }
-            }
-        }else{
-            BitmapFactory.Options o=new BitmapFactory.Options();o.inJustDecodeBounds=true;
-            BitmapFactory.decodeByteArray(input,0,input.length,o);o.inSampleSize=1;
-            while(Math.max(o.outWidth,o.outHeight)/o.inSampleSize>Math.max(1000,Math.max(width,height)))o.inSampleSize*=2;
-            o.inJustDecodeBounds=false;Bitmap b=BitmapFactory.decodeByteArray(input,0,input.length,o);
-            if(b==null)throw new IOException("Cannot decode photo");
-            boolean flip=false;
-            try{
-                android.media.ExifInterface exif=new android.media.ExifInterface(new ByteArrayInputStream(input));
-                int orientation=exif.getAttributeInt(android.media.ExifInterface.TAG_ORIENTATION,1);
-                if(orientation>=1&&orientation<=8){
-                    angle+=new int[]{0,0,0,180,180,270,90,90,270}[orientation];
-                    flip=orientation==2||orientation==4||orientation==5||orientation==7;
-                }
-            }catch(IOException ignored){}
-            canvas.drawBitmap(b,fitMatrix(b.getWidth(),b.getHeight(),width,height,layout,angle,flip),paint);
-            b.recycle();
-        }
-        return result;
-    }
+    PrintEncoder encoder(){return new PrintEncoder(getCacheDir(),input,source,pdf);}
     void adjustCopies(int delta){
         int n=1;
         try{n=Integer.parseInt(val(copies));}catch(NumberFormatException ignored){}
@@ -695,83 +757,21 @@ public class MainActivity extends Activity {
     }
     void updatePreview(){
         if(preview==null||fit==null||paper==null||color==null||scale==null||sides==null||rotate==null||economy==null||busy)return;
-        filename.setText(name+" · page "+(previewIndex+1)+" of "+pages);
+        filename.setText(name);filename.setSingleLine();filename.setEllipsize(android.text.TextUtils.TruncateAt.END);
+        pageCount.setText((previewIndex+1)+" of "+pages);
+        pageButtons.getChildAt(0).setEnabled(previewIndex>0);
+        pageButtons.getChildAt(2).setEnabled(previewIndex+1<pages);
+        pageRange.setText("Pages     "+(val(range).isEmpty()?"All":val(range)));
         ((View)copies.getParent()).setVisibility(input==null?View.GONE:View.VISIBLE);
         printAction.setText(val(host).isEmpty()?"Choose printer":input==null?"Print test page":"Print");
         pageButtons.setVisibility(pages>1?View.VISIBLE:View.GONE);
-        range.setVisibility(pages>1?View.VISIBLE:View.GONE);
+        pageRange.setVisibility(pages>1?View.VISIBLE:View.GONE);
         fit.setVisibility(pdf?View.VISIBLE:View.GONE);
         JobOptions layout=options();
-        try{preview.setImageBitmap(render(previewIndex,layout.width(),layout.height(),fit.isChecked(),layout));}
+        try{preview.setImageBitmap(encoder().render(previewIndex,layout.width(),layout.height(),fit.isChecked(),layout));}
         catch(Exception e){preview.setImageDrawable(null);toast(e.getMessage());}
     }
     int[] selected()throws IOException{return JobOptions.select(val(range),pages);}
-    byte[] encode(int[] selected,int count,int mode,boolean enlarge,JobOptions layout)throws Exception{
-        if(mode==0){
-            PdfDocument out=new PdfDocument();int w=layout.width(),h=layout.height();
-            try{
-                int n=0;
-                for(int copy=0;copy<count;copy++)for(int index:selected){
-                    Bitmap b=render(index,2*w,2*h,enlarge,layout);
-                    PdfDocument.Page p=out.startPage(new PdfDocument.PageInfo.Builder(w,h,++n).create());
-                    try{p.getCanvas().drawBitmap(b,null,new Rect(0,0,w,h),new Paint(3));}
-                    finally{out.finishPage(p);b.recycle();}
-                }
-                ByteArrayOutputStream bytes=new ByteArrayOutputStream();out.writeTo(bytes);
-                if(bytes.size()>48*1024*1024)throw new IOException("Job too large");
-                byte[] data=bytes.toByteArray();
-                verifyPdf(data,selected.length*count,w,h);
-                return data;
-            }finally{out.close();}
-        }
-        boolean gray=mode==6||mode==7, standard=mode==3||mode==4;
-        int w=layout.pixelWidth(gray),ht=layout.pixelHeight(gray),stride=(w+7)/8;
-        ByteArrayOutputStream out=new ByteArrayOutputStream();
-        File f=standard?null:File.createTempFile("print",".prn",getCacheDir());
-        long handle=0;
-        try{
-            if(!standard){handle=Brother.open(f.getPath());if(handle==0)throw new IOException("Cannot open encoder");}
-            int[] row=new int[w],matrix={0,8,2,10,12,4,14,6,3,11,1,9,15,7,13,5};
-            for(int copy=0;copy<count;copy++)for(int index:selected){
-                Bitmap b=render(index,w,ht,enlarge,layout);
-                byte[] bits=new byte[(gray?w:stride)*ht];
-                for(int y=0;y<ht;y++){
-                    b.getPixels(row,0,w,0,y,w,1);
-                    for(int x=0;x<w;x++){
-                        int p=row[x];int value=(Color.red(p)*77+Color.green(p)*150+Color.blue(p)*29)>>8;
-                        if(gray)bits[y*w+x]=(byte)value;
-                        else if(value<8+16*matrix[(y&3)*4+(x&3)])bits[y*stride+x/8]|=(byte)(128>>(x&7));
-                    }
-                }
-                b.recycle();
-                if(standard)StandardRaster.write(out,bits,w,ht,stride,mode,layout);
-                else if(gray?!Brother.gray(handle,bits,w,ht,layout.paper,mode==7,selected.length*count):
-                    !Brother.page(handle,bits,ht,stride,300,layout.paper,layout.economy))throw new IOException("Raster encoding failed");
-                if((standard?out.size():f.length())>48*1024*1024)throw new IOException("Job too large. Split the file.");
-            }
-            if(standard){
-                byte[] data=out.toByteArray();
-                StandardRaster.validate(data,w,ht,stride,mode,layout,selected.length*count);
-                return data;
-            }
-            boolean ok=Brother.finish(handle);handle=0;if(!ok)throw new IOException("Cannot finish job");
-            try(FileInputStream in=new FileInputStream(f)){return Transport.read(in,48*1024*1024);}
-        }finally{if(handle!=0)Brother.cancel(handle);if(f!=null)f.delete();}
-    }
-    void verifyPdf(byte[] data,int expectedPages,int width,int height)throws IOException{
-        if(data.length<8||!new String(data,0,5,java.nio.charset.StandardCharsets.US_ASCII).equals("%PDF-"))
-            throw new IOException("Invalid generated PDF header");
-        File check=File.createTempFile("preflight",".pdf",getCacheDir());
-        try{
-            try(FileOutputStream file=new FileOutputStream(check)){file.write(data);}
-            try(PdfRenderer renderer=new PdfRenderer(ParcelFileDescriptor.open(check,ParcelFileDescriptor.MODE_READ_ONLY))){
-                if(renderer.getPageCount()!=expectedPages)throw new IOException("Invalid generated PDF page count");
-                for(int i=0;i<expectedPages;i++)try(PdfRenderer.Page page=renderer.openPage(i)){
-                    if(page.getWidth()!=width||page.getHeight()!=height)throw new IOException("Invalid generated PDF page dimensions");
-                }
-            }
-        }finally{check.delete();}
-    }
     void probeIPPS(){
         if(busy)return;
         try{
@@ -865,7 +865,7 @@ public class MainActivity extends Activity {
                     boolean directStarted=false, transferStarted=false, acknowledged=false;
                     String message="";
                     try{
-                        byte[] data=print?encode(selection,count,lang,enlarge,layout):null;
+                        byte[] data=print?encoder().encode(selection,count,lang,enlarge,layout):null;
                         String format=new String[]{"application/pdf","application/vnd.cups-raw","application/octet-stream",
                           "application/vnd.hp-PCL","application/postscript","","image/pwg-raster","image/urf"}[lang];
                         if(print){
@@ -956,7 +956,7 @@ public class MainActivity extends Activity {
                             for(int i=0;i<requested.length;i++)ranges[i]=new int[]{requested[i].getStart(),requested[i].getEnd()};
                             int[] subset=JobOptions.subset(a,ranges);
                             if(subset.length==0)throw new IOException("No pages selected.");
-                            byte[] bytes=encode(subset,1,0,enlarge,layout);
+                            byte[] bytes=encoder().encode(subset,1,0,enlarge,layout);
                             if(cancel.isCanceled()){cb.onWriteCancelled();return;}
                             o.write(bytes);o.flush();cb.onWriteFinished(requested);
                         }catch(Exception e){cb.onWriteFailed(e.getMessage());}

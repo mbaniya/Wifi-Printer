@@ -33,20 +33,24 @@ public class ScanActivity extends Activity {
             view.setPadding(p+edge.left,p+edge.top,p+edge.right,p+edge.bottom);return insets;
         });
         form.setBackgroundColor(0xff0a1528);scroll.setBackgroundColor(0xff0a1528);
-        title=new TextView(this);title.setTextColor(Color.WHITE);title.setTextSize(23);title.setTypeface(Typeface.DEFAULT_BOLD);form.addView(title);
+        title=new TextView(this);title.setTextColor(Color.WHITE);title.setTextSize(23);title.setTypeface(Typeface.DEFAULT_BOLD);LinearLayout header=new LinearLayout(this);form.addView(header);
+        Button back=button(header,"‹",this::onBackPressed);back.setContentDescription("Back");back.setTextSize(25);
+        header.addView(title,new LinearLayout.LayoutParams(0,-2,3));
+        title.setGravity(android.view.Gravity.CENTER);title.setTextSize(20);
+        reset=button(header,"Reset",()->crop.reset());reset.setTextSize(12);reset.setPadding(0,0,0,0);
         captureActions=new LinearLayout(this);form.addView(captureActions);
         choose=button(captureActions,"Choose photo",()->{Intent i=new Intent(Intent.ACTION_OPEN_DOCUMENT);i.setType("image/*");i.addCategory(Intent.CATEGORY_OPENABLE);startActivityForResult(i,PICK);});
         camera=button(captureActions,"Take photo",this::capture);
         crop=new CropView(this);
-        form.addView(crop,new LinearLayout.LayoutParams(-1,(int)(Math.max(290,getResources().getConfiguration().screenHeightDp-315)*getResources().getDisplayMetrics().density)));
-        status=new TextView(this);status.setTextColor(0xffdeebff);status.setPadding(0,p,0,p);form.addView(status);
+        form.addView(crop,new LinearLayout.LayoutParams(-1,(int)(Math.max(290,getResources().getConfiguration().screenHeightDp-280)*getResources().getDisplayMetrics().density)));
+        status=new TextView(this);status.setGravity(android.view.Gravity.CENTER);status.setTextColor(0xffdeebff);status.setPadding(0,p,0,p);form.addView(status);
         status.setText("Take a photo or choose one to adjust its edges.");
         adjust=new LinearLayout(this);form.addView(adjust);
         button(adjust,"Retake",this::capture);
         button(adjust,"Rotate",this::rotateImage);
         accept=button(adjust,"Done",this::add);
-        reset=button(form,"Reset corners",()->crop.reset());
-        filter=new Spinner(this);filter.setBackgroundColor(0xff607d9c);
+
+        filter=new Spinner(this);filter.setBackgroundColor(0xffdbe9ff);
         filter.setAdapter(new ArrayAdapter<String>(this,android.R.layout.simple_spinner_dropdown_item,new String[]{"Original","Grayscale","Black and white"}));form.addView(filter);
         library=new LinearLayout(this);library.setOrientation(LinearLayout.VERTICAL);form.addView(library);
         remove=button(library,"Remove last page",()->{if(!pages.isEmpty())pages.remove(pages.size()-1);message(pages.size()+" saved in session.");});
@@ -55,7 +59,7 @@ public class ScanActivity extends Activity {
         libraryOpen=button(library,"Open local scan library",this::openLibrary);
         savePdf=button(library,"Export scan PDF",()->export(true));
         saveJpeg=button(library,"Export last page JPEG",()->export(false));
-        button(form,"Back",this::onBackPressed);
+
         if((getApplicationInfo().flags & android.content.pm.ApplicationInfo.FLAG_DEBUGGABLE)!=0 && getIntent().getBooleanExtra("sampleCrop",false)){
             original=Bitmap.createBitmap(680,880,Bitmap.Config.ARGB_8888);
             Canvas canvas=new Canvas(original);canvas.drawColor(0xff936745);
@@ -284,7 +288,12 @@ public class ScanActivity extends Activity {
             box.set((getWidth()-w)/2,(getHeight()-h)/2,(getWidth()+w)/2,(getHeight()+h)/2);paint.setColor(Color.WHITE);paint.setStyle(Paint.Style.FILL);c.drawBitmap(image,null,box,paint);
             Path path=new Path();for(int i=0;i<4;i++){float x=box.left+points[i*2]*box.width(),y=box.top+points[i*2+1]*box.height();if(i==0)path.moveTo(x,y);else path.lineTo(x,y);}path.close();
             paint.setColor(Color.rgb(40,209,255));paint.setStyle(Paint.Style.STROKE);paint.setStrokeWidth(4);c.drawPath(path,paint);paint.setStyle(Paint.Style.FILL);
-            for(int i=0;i<4;i++)c.drawCircle(box.left+points[i*2]*box.width(),box.top+points[i*2+1]*box.height(),9*getResources().getDisplayMetrics().density,paint);
+            for(int i=0;i<4;i++){
+                float x=box.left+points[i*2]*box.width(),y=box.top+points[i*2+1]*box.height();
+                float density=getResources().getDisplayMetrics().density;
+                paint.setColor(Color.CYAN);c.drawCircle(x,y,9*density,paint);
+                paint.setColor(Color.WHITE);c.drawCircle(x,y,6*density,paint);
+            }
             if(moving>=0){
                 float x=box.left+points[2*moving]*box.width(),y=box.top+points[2*moving+1]*box.height();
                 float r=Math.min(getWidth()/5f,57*getResources().getDisplayMetrics().density);
