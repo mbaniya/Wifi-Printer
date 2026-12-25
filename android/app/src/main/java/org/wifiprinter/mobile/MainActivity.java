@@ -266,7 +266,7 @@ public class MainActivity extends Activity {
             LinearLayout.LayoutParams params=new LinearLayout.LayoutParams(dp(48),dp(48));
             params.setMargins(dp(6),dp(4),dp(6),dp(4));palette.addView(tone,params);
         }
-        preferences.addView(palette,3);
+        preferences.addView(palette,preferences.indexOfChild(swatchTitle)+1);
         section(preferences,"Printing");
         row(preferences,"Default printer",()->tab("Printers"));
         row(preferences,"Android print service",()->{
@@ -432,11 +432,11 @@ public class MainActivity extends Activity {
         documentPanel=column();home.addView(documentPanel);
         documentPanel.setVisibility(View.GONE);
         filename=label(documentPanel,name);filename.setGravity(Gravity.CENTER);filename.setTextColor(muted);
-        preview=new ImageView(this);preview.setAdjustViewBounds(true);documentPanel.addView(preview,new LinearLayout.LayoutParams(-1,dp(compact()?175:235)));
-        preview.setElevation(dp(4));filename.setTextSize(13);
+        preview=new ImageView(this);preview.setAdjustViewBounds(true);documentPanel.addView(preview,new LinearLayout.LayoutParams(-1,dp(210)));
+        preview.setElevation(dp(4));filename.setTextSize(13);filename.setPadding(0,0,0,dp(3));
         preview.setScaleType(ImageView.ScaleType.FIT_CENTER);
         pageButtons=new LinearLayout(this);
-        pageButtons.setGravity(Gravity.CENTER);
+        pageButtons.setGravity(Gravity.CENTER);pageButtons.setPadding(0,dp(4),0,0);
         block(documentPanel,pageButtons,6);
         TextView previous=action("‹",()->{if(previewIndex>0){previewIndex--;updatePreview();}});
         previous.setContentDescription("Previous page");
@@ -510,7 +510,9 @@ public class MainActivity extends Activity {
             if(val(host).isEmpty()){tab("Printers");return;}
             submit(true,false);
         });
-        root.addView(printAction,root.indexOfChild(nav));
+        LinearLayout.LayoutParams printBar=new LinearLayout.LayoutParams(-1,-2);
+        printBar.topMargin=dp(5);
+        root.addView(printAction,root.indexOfChild(nav),printBar);
         printAction.setBackground(shape(0xff075bd7,28));
         TextView add=action("+  Add Printer",this::newPrinter);
         add.setBackground(shape(accent,24));add.setTextColor(dark?Color.BLACK:Color.WHITE);block(settings,add,9);
@@ -612,7 +614,13 @@ public class MainActivity extends Activity {
         }else l.addView(v);
         return v;}
     Spinner spinner(LinearLayout l,String[] options){Spinner s=new Spinner(this);s.setAdapter(new ArrayAdapter<String>(this,android.R.layout.simple_spinner_dropdown_item,options));if(l==printerEditor){
-            s.setMinimumHeight(dp(48));s.setBackground(shape(surface,13));s.setPadding(dp(9),0,dp(9),0);block(l,s,6);
+            s.setMinimumHeight(dp(48));
+            android.graphics.drawable.Drawable arrow=symbol("Next",muted);
+            android.graphics.drawable.LayerDrawable field=new android.graphics.drawable.LayerDrawable(
+                new android.graphics.drawable.Drawable[]{shape(surface,13),arrow});
+            field.setLayerGravity(1,Gravity.END|Gravity.CENTER_VERTICAL);
+            field.setLayerSize(1,dp(18),dp(18));field.setLayerInsetRight(1,dp(12));
+            s.setBackground(field);s.setPadding(dp(9),0,dp(34),0);block(l,s,6);
         }else l.addView(s);
         return s;}
     android.graphics.drawable.GradientDrawable card(int color){android.graphics.drawable.GradientDrawable d=new android.graphics.drawable.GradientDrawable();d.setColor(getColor(color));d.setCornerRadius(14*getResources().getDisplayMetrics().density);return d;}
@@ -812,6 +820,10 @@ public class MainActivity extends Activity {
         pageRange.setText("Pages     "+(val(range).isEmpty()?"All":val(range)));
         ((View)copies.getParent()).setVisibility(input==null?View.GONE:View.VISIBLE);
         printAction.setText(val(host).isEmpty()?"Choose printer":input==null?"Print test page":"Print");
+        LinearLayout.LayoutParams frame=(LinearLayout.LayoutParams)preview.getLayoutParams();
+        int available=getResources().getConfiguration().screenHeightDp-(pages>1?535:445);
+        frame.height=dp(Math.max(160,Math.min(280,available)));
+        preview.setLayoutParams(frame);
         pageButtons.setVisibility(pages>1?View.VISIBLE:View.GONE);
         pageRange.setVisibility(pages>1?View.VISIBLE:View.GONE);
         fit.setVisibility(pdf?View.VISIBLE:View.GONE);
