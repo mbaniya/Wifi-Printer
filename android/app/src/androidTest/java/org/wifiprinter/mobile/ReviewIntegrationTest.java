@@ -41,12 +41,13 @@ public class ReviewIntegrationTest {
                 assertTrue(b.compress(Bitmap.CompressFormat.JPEG,90,output));
                 b.recycle();
             }else{
-                try(PdfDocument pdf=new PdfDocument()){
+                PdfDocument pdf=new PdfDocument();
+                try{
                     PdfDocument.Page page=pdf.startPage(new PdfDocument.PageInfo.Builder(300,400,1).create());
                     page.getCanvas().drawColor(Color.BLUE);
                     pdf.finishPage(page);
                     pdf.writeTo(output);
-                }
+                }finally{pdf.close();}
             }
         }
         Uri uri=FileProvider.getUriForFile(context,context.getPackageName()+".capture",file);

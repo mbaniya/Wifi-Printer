@@ -32,6 +32,10 @@ public class ScanActivity extends Activity {
             Insets edge=insets.getInsets(WindowInsets.Type.systemBars()|WindowInsets.Type.displayCutout());
             view.setPadding(p+edge.left,p+edge.top,p+edge.right,p+edge.bottom);return insets;
         });
+        if(Build.VERSION.SDK_INT>=30){
+            WindowInsetsController bars=getWindow().getInsetsController();
+            if(bars!=null)bars.setSystemBarsAppearance(0,WindowInsetsController.APPEARANCE_LIGHT_STATUS_BARS);
+        }
         form.setBackgroundColor(0xff0a1528);scroll.setBackgroundColor(0xff0a1528);
         title=new TextView(this);title.setTextColor(Color.WHITE);title.setTextSize(23);title.setTypeface(Typeface.DEFAULT_BOLD);LinearLayout header=new LinearLayout(this);form.addView(header);
         Button back=button(header,"‹",this::onBackPressed);back.setContentDescription("Back");back.setTextSize(25);
@@ -50,7 +54,7 @@ public class ScanActivity extends Activity {
         button(adjust,"Rotate",this::rotateImage);
         accept=button(adjust,"Done",this::add);
 
-        filter=new Spinner(this);filter.setBackgroundColor(0xffdbe9ff);
+        filter=new Spinner(this);filter.setBackgroundColor((getResources().getConfiguration().uiMode&48)==32?0xff203450:0xffdbe9ff);
         filter.setAdapter(new ArrayAdapter<String>(this,android.R.layout.simple_spinner_dropdown_item,new String[]{"Original","Grayscale","Black and white"}));form.addView(filter);
         library=new LinearLayout(this);library.setOrientation(LinearLayout.VERTICAL);form.addView(library);
         remove=button(library,"Remove last page",()->{if(!pages.isEmpty())pages.remove(pages.size()-1);message(pages.size()+" saved in session.");});

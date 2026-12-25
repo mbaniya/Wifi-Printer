@@ -89,7 +89,7 @@ public final class SavedPrinterService extends PrintService {
             boolean sent=false;
             try(InputStream stream=new ParcelFileDescriptor.AutoCloseInputStream(pipe)){
                 sent=send(id,info,stream,stop);
-            }catch(Exception ex){error="Check the saved printer and document in WiFi Printer.";}
+            }catch(Exception | OutOfMemoryError ex){error="Check the saved printer and document in WiFi Printer.";}
             final String failure=error;
             final boolean delivered=sent;
             main.post(()->{
@@ -141,7 +141,10 @@ public final class SavedPrinterService extends PrintService {
             gate.sending(store);
             state=PrintAttempt.State.UNKNOWN;
             if(stop.get()){state=PrintAttempt.State.CANCELLED;return false;}
-            byte[] reply=Transport.ipp(host,Integer.parseInt(port),path,protocol==1,user,password,type,payload,2,protocol==0,options);
+            byte[] reply;
+            try{reply=Transport.ipp(host,Integer.parseInt(port),path,protocol==1,user,password,type,payload,2,protocol==0,options);}
+            catch(Transport.UncertainOutcome uncertain){throw uncertain;}
+            catch(IOException rejected){state=PrintAttempt.State.FAILED;throw rejected;}
             state=PrintAttempt.fromIpp(Transport.jobState(reply));
             return state!=PrintAttempt.State.CANCELLED&&state!=PrintAttempt.State.FAILED;
         }finally{

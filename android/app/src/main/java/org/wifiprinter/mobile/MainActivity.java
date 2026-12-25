@@ -15,7 +15,7 @@ import java.util.concurrent.*;
 
 public class MainActivity extends Activity {
     CheckBox publishPrinter;
-    TextView serviceState, pageCount, pageRange, saveScan;
+    TextView editorTitle, serviceState, pageCount, pageRange, saveScan;
     byte[] pendingExport;
     Spinner paper,scale,sides,color;
     CheckBox rotate,economy;
@@ -203,6 +203,7 @@ public class MainActivity extends Activity {
 
     }
     void openEditor(){
+        editorTitle.setText(val(host).isEmpty()?"Add printer":"Edit printer");
         printerEditor.setVisibility(View.VISIBLE);
         pageScroll.post(()->pageScroll.scrollTo(0,printerEditor.getTop()));
     }
@@ -248,7 +249,7 @@ public class MainActivity extends Activity {
     void buildSettings(){
         section(preferences,"Appearance");
         appearance("theme","Theme","System","Light","Dark");
-        appearance("accent","Accent colour","Blue","Mint","Peach","Lavender");
+        TextView swatchTitle=type("Accent colour",15,true);swatchTitle.setPadding(dp(12),dp(8),0,dp(4));preferences.addView(swatchTitle);
         appearance("size","Text size","System","Large");
         LinearLayout palette=new LinearLayout(this);palette.setGravity(Gravity.CENTER);
         for(int n=0;n<4;n++){
@@ -419,7 +420,9 @@ public class MainActivity extends Activity {
                 if(printGate.acknowledgeUnknown(printStore))status.setText("New printing enabled. No job was resent.");
                 refreshPrintSafety();
             }).show());
-        button(jobs,"Check printer queue",this::liveQueue);
+        section(jobs,"Printer activity");
+        row(jobs,"Check printer queue",this::liveQueue);
+        section(jobs,"Recent jobs");
         savedList=column();settings.addView(savedList);
         button(home,"Resume preview",()->{
             if(input!=null)showDocument();else toast("Choose a document or photo first.");
@@ -429,8 +432,8 @@ public class MainActivity extends Activity {
         documentPanel=column();home.addView(documentPanel);
         documentPanel.setVisibility(View.GONE);
         filename=label(documentPanel,name);filename.setGravity(Gravity.CENTER);filename.setTextColor(muted);
-        preview=new ImageView(this);preview.setAdjustViewBounds(true);documentPanel.addView(preview,new LinearLayout.LayoutParams(-1,dp(compact()?195:271)));
-        preview.setElevation(dp(4));
+        preview=new ImageView(this);preview.setAdjustViewBounds(true);documentPanel.addView(preview,new LinearLayout.LayoutParams(-1,dp(compact()?175:235)));
+        preview.setElevation(dp(4));filename.setTextSize(13);
         preview.setScaleType(ImageView.ScaleType.FIT_CENTER);
         pageButtons=new LinearLayout(this);
         pageButtons.setGravity(Gravity.CENTER);
@@ -513,10 +516,12 @@ public class MainActivity extends Activity {
         add.setBackground(shape(accent,24));add.setTextColor(dark?Color.BLACK:Color.WHITE);block(settings,add,9);
         block(settings,action("Find nearby printers",this::discover),10);
         printerEditor=column();settings.addView(printerEditor);printerEditor.setVisibility(View.GONE);
+        editorTitle=type("Printer details",21,true);block(printerEditor,editorTitle,10);
         nickname=field(printerEditor,"Printer name","");
-        host=field(printerEditor,"Local printer / router IP or hostname","");port=field(printerEditor,"Port","631");port.setInputType(2);
+        host=field(printerEditor,"Printer address or router IP","");port=field(printerEditor,"Port","631");port.setInputType(2);
         path=field(printerEditor,"Queue path / LPD queue","/ipp/print");protocol=spinner(printerEditor,new String[]{"IPP","IPPS","RAW 9100","LPR / LPD","USB OTG","Bluetooth Classic SPP"});
         driver=spinner(printerEditor,new String[]{"Direct PDF","Brother raster (CUPS raw)","Brother raster (binary)","PCL 5 monochrome","PostScript","Choose driver","PWG Raster","Apple Raster (URF)"});driver.setSelection(5);
+        section(printerEditor,"Access and permissions");
         user=field(printerEditor,"Printer username","");password=field(printerEditor,"Printer password","");password.setInputType(129);
         show=new CheckBox(this);show.setText("Show password");printerEditor.addView(show);show.setOnCheckedChangeListener((v,c)->password.setInputType(c?145:129));
         remember=new CheckBox(this);remember.setText("Remember password securely");printerEditor.addView(remember);
@@ -524,7 +529,10 @@ public class MainActivity extends Activity {
         publishPrinter=new CheckBox(this);
         publishPrinter.setText("Show in Android Print · saved HTTP approval also applies to future unencrypted background jobs");
         printerEditor.addView(publishPrinter);
-        button(printerEditor,"Save settings",this::save);button(printerEditor,"Close editor",()->printerEditor.setVisibility(View.GONE));
+        TextView saveButton=action("Save printer",this::save);
+        saveButton.setBackground(shape(accent,24));saveButton.setTextColor(dark?Color.BLACK:Color.WHITE);
+        block(printerEditor,saveButton,6);
+        block(printerEditor,action("Close editor",()->{show.setChecked(false);printerEditor.setVisibility(View.GONE);pageScroll.scrollTo(0,0);}),6);
 
         section(settings,"Manage");
         row(settings,"Remove a saved printer",()->chooseProfile(true));
@@ -540,10 +548,16 @@ public class MainActivity extends Activity {
         button(diagnostics,"Probe encrypted IPPS",this::probeIPPS);
         button(settings,"Live print queue",this::liveQueue);
         label(printerEditor,"Choose a print language supported by the printer. USB and Bluetooth require a compatible raw printer. IPP offers duplex and colour with Direct PDF.");
-        history=label(jobs,getPreferences(0).getString("jobs","No jobs"));button(jobs,"Clear history",()->{getPreferences(0).edit().remove("jobs").apply();history.setText("No jobs");});
+        history=type(getPreferences(0).getString("jobs","No jobs"),15,false);
+        history.setBackground(shape(surface,16));history.setPadding(dp(16),dp(20),dp(16),dp(20));block(jobs,history,10);
+        block(jobs,action("Clear history",()->new AlertDialog.Builder(this).setTitle("Clear print history?")
+            .setMessage("This removes local records only. It won't cancel pending jobs.")
+            .setNegativeButton("Cancel",null).setPositiveButton("Clear",(d,index)->{
+                getPreferences(0).edit().remove("jobs").apply();history.setText("No jobs");
+            }).show()),10);
         try{android.content.pm.PackageInfo info=getPackageManager().getPackageInfo(getPackageName(),0);label(jobs,"WiFi Printer "+info.versionName+" · build "+info.versionCode);}catch(android.content.pm.PackageManager.NameNotFoundException ignored){}
         restore();
-        android.text.TextWatcher watcher=new android.text.TextWatcher(){public void beforeTextChanged(CharSequence s,int st,int c,int a){}public void onTextChanged(CharSequence s,int st,int before,int count){if(!loading&&!credentialEndpoint.equals(endpoint())){clearLogin();}}public void afterTextChanged(android.text.Editable e){}};
+        android.text.TextWatcher watcher=new android.text.TextWatcher(){public void beforeTextChanged(CharSequence s,int st,int c,int a){}public void onTextChanged(CharSequence s,int st,int before,int count){if(!loading&&!credentialEndpoint.equals(endpoint())){publishPrinter.setChecked(false);clearLogin();}}public void afterTextChanged(android.text.Editable e){}};
         for(EditText f:new EditText[]{host,port,path,user})f.addTextChangedListener(watcher);
         protocol.setOnItemSelectedListener(new AdapterView.OnItemSelectedListener(){
             public void onNothingSelected(AdapterView<?> p){}
@@ -551,7 +565,7 @@ public class MainActivity extends Activity {
                 if(!loading&&pos!=lastProtocol){
                     loading=true;
                     if(pos>=4||lastProtocol>=4)host.setText("");
-                    lastProtocol=pos;
+                    publishPrinter.setChecked(false);lastProtocol=pos;
                     port.setText(pos==2?"9100":pos==3?"515":"631");
                     path.setText(pos==3?"lp":"/ipp/print");user.setText("");clearLogin();loading=false;
                 }
@@ -590,8 +604,17 @@ public class MainActivity extends Activity {
     }
     LinearLayout column(){LinearLayout l=new LinearLayout(this);l.setOrientation(LinearLayout.VERTICAL);return l;}
     TextView label(LinearLayout l,String s){TextView v=new TextView(this);v.setText(s);v.setPadding(0,10,0,10);l.addView(v);return v;}
-    EditText field(LinearLayout l,String hint,String value){EditText v=new EditText(this);v.setSingleLine(true);v.setHint(hint);v.setText(value);l.addView(v);return v;}
-    Spinner spinner(LinearLayout l,String[] options){Spinner s=new Spinner(this);s.setAdapter(new ArrayAdapter<String>(this,android.R.layout.simple_spinner_dropdown_item,options));l.addView(s);return s;}
+    EditText field(LinearLayout l,String hint,String value){EditText v=new EditText(this);v.setSingleLine(true);v.setHint(hint);v.setText(value);
+        if(l==printerEditor){
+            v.setTextColor(ink);v.setHintTextColor(muted);v.setTextSize(16);v.setMinHeight(dp(48));
+            v.setBackground(shape(surface,13));v.setPadding(dp(15),0,dp(15),0);
+            v.setContentDescription(hint);block(l,v,6);
+        }else l.addView(v);
+        return v;}
+    Spinner spinner(LinearLayout l,String[] options){Spinner s=new Spinner(this);s.setAdapter(new ArrayAdapter<String>(this,android.R.layout.simple_spinner_dropdown_item,options));if(l==printerEditor){
+            s.setMinimumHeight(dp(48));s.setBackground(shape(surface,13));s.setPadding(dp(9),0,dp(9),0);block(l,s,6);
+        }else l.addView(s);
+        return s;}
     android.graphics.drawable.GradientDrawable card(int color){android.graphics.drawable.GradientDrawable d=new android.graphics.drawable.GradientDrawable();d.setColor(getColor(color));d.setCornerRadius(14*getResources().getDisplayMetrics().density);return d;}
     void tool(LinearLayout row,String title,int colour,Runnable action){
         Button b=new Button(this);b.setText(title);b.setAllCaps(false);b.setTextSize(14);b.setTextColor(getColor(R.color.pastel_text));b.setBackgroundTintList(android.content.res.ColorStateList.valueOf(getColor(colour)));
