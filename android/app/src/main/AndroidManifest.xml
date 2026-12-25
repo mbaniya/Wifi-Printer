@@ -13,7 +13,6 @@
             <meta-data android:name="android.support.FILE_PROVIDER_PATHS" android:resource="@xml/capture"/>
         </provider>
         <activity android:name=".BatchActivity" android:exported="false"/>
-        <activity android:name=".OCRActivity" android:exported="false"/>
         <activity android:name=".ScanActivity" android:exported="false"/>
         <activity android:name=".PDFToolsActivity" android:exported="false"/>
         <activity android:name=".DocumentToolsActivity" android:exported="false"/>

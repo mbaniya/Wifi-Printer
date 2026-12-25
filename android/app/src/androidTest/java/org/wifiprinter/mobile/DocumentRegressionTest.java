@@ -4,7 +4,6 @@ import android.content.Context;
 import android.graphics.*;
 import androidx.test.ext.junit.runners.AndroidJUnit4;
 import androidx.test.platform.app.InstrumentationRegistry;
-import com.googlecode.tesseract.android.TessBaseAPI;
 import com.tom_roush.pdfbox.android.PDFBoxResourceLoader;
 import com.tom_roush.pdfbox.pdmodel.*;
 import com.tom_roush.pdfbox.pdmodel.font.PDType1Font;
@@ -185,22 +184,5 @@ public class DocumentRegressionTest {
             assertTrue("out-of-range page must be rejected",rejected);
             assertArrayEquals("failed operation source unchanged",before,hash(source));
         }finally{source.delete();}
-    }
-    @Test public void localOcrSearchableText()throws Exception{
-        Context c=context();PDFBoxResourceLoader.init(c);
-        File root=new File(c.getCacheDir(),"ocr-test-"+UUID.randomUUID()),models=new File(root,"tessdata");assertTrue(models.mkdirs());
-        File model=new File(models,"eng.traineddata");
-        TessBaseAPI tess=null;Bitmap bitmap=null;
-        try{
-            try(InputStream in=c.getAssets().open("tessdata/eng.traineddata");FileOutputStream out=new FileOutputStream(model)){out.write(Transport.read(in,8*1024*1024));}
-            tess=new TessBaseAPI();assertTrue(tess.init(root.getAbsolutePath(),"eng"));
-            bitmap=Bitmap.createBitmap(1400,500,Bitmap.Config.ARGB_8888);Canvas canvas=new Canvas(bitmap);canvas.drawColor(Color.WHITE);
-            Paint paint=new Paint(Paint.ANTI_ALIAS_FLAG);paint.setColor(Color.BLACK);paint.setTypeface(Typeface.create("sans-serif",Typeface.NORMAL));paint.setTextSize(72);canvas.drawText("WIFI PRINTER TEST",80,200,paint);
-            ByteArrayOutputStream bytes=new ByteArrayOutputStream();
-            try(PDDocument doc=new PDDocument()){
-                String recognized=OCRActivity.addPage(doc,tess,bitmap,700,250);assertTrue(recognized.toUpperCase(Locale.ROOT).contains("PRINTER"));doc.save(bytes);
-            }
-            try(PDDocument check=PDDocument.load(bytes.toByteArray())){assertEquals(1,check.getNumberOfPages());assertTrue(new PDFTextStripper().getText(check).toUpperCase(Locale.ROOT).contains("PRINTER"));}
-        }finally{if(tess!=null)tess.recycle();if(bitmap!=null)bitmap.recycle();model.delete();models.delete();root.delete();}
     }
 }

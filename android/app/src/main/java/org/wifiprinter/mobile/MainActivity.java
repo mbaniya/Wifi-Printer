@@ -15,7 +15,8 @@ import java.util.concurrent.*;
 
 public class MainActivity extends Activity {
     CheckBox publishPrinter;
-    TextView serviceState, pageCount, pageRange;
+    TextView serviceState, pageCount, pageRange, saveScan;
+    byte[] pendingExport;
     Spinner paper,scale,sides,color;
     CheckBox rotate,economy;
     EditText nickname;
@@ -230,6 +231,7 @@ public class MainActivity extends Activity {
 
 
     void testSheet(){
+        saveScan.setVisibility(View.GONE);
         if(source!=null)source.delete();
         source=null;input=null;name="Test page";pdf=false;pages=1;previewIndex=0;
         range.setText("");updatePreview();showDocument();
@@ -328,7 +330,7 @@ public class MainActivity extends Activity {
         executor.execute(()->{
             File temp=null;
             try{
-                byte[] jpeg=Flatbed.scan(Flatbed.endpoint(info,tls));
+                byte[] jpeg=Flatbed.scan(Flatbed.endpoint(info.getHost().getHostAddress(),info.getPort(),info.getAttributes().get("rs"),tls));
                 temp=File.createTempFile("flatbed",".jpg",getCacheDir());
                 try(FileOutputStream out=new FileOutputStream(temp)){out.write(jpeg);}
                 File result=temp;
@@ -338,6 +340,7 @@ public class MainActivity extends Activity {
                         if(isDestroyed())return;
                         progress.dismiss();
                         load(Uri.fromFile(result));
+                        if(input!=null){name="Flatbed scan.jpg";filename.setText(name);saveScan.setVisibility(View.VISIBLE);}
                     }finally{result.delete();}
                 });
             }catch(Exception error){
@@ -473,6 +476,13 @@ public class MainActivity extends Activity {
         block(documentPanel,pageRange,4);
         range=new EditText(this);
         options=column();
+        saveScan=action("Save scan as JPEG",()->{
+            pendingExport=input;
+            try{startActivityForResult(new Intent(Intent.ACTION_CREATE_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE)
+                .setType("image/jpeg").putExtra(Intent.EXTRA_TITLE,"Scan.jpg"),38);}
+            catch(ActivityNotFoundException error){pendingExport=null;toast("Files unavailable.");}
+        });
+        saveScan.setVisibility(View.GONE);block(documentPanel,saveScan,4);
         row(options,"Print via Android",this::systemPrint);
         row(documentPanel,"More options",()->options.setVisibility(options.getVisibility()==View.VISIBLE?View.GONE:View.VISIBLE));
         documentPanel.addView(options);options.setVisibility(View.GONE);
@@ -559,9 +569,11 @@ public class MainActivity extends Activity {
                 // An unsaved, non-routable target for the debug emulator. Never send a job.
                 host.setText("office.invalid");nickname.setText("Office Printer");refreshCards();
             }
-            if("Settings".equals(screen)||"Printers".equals(screen))tab(screen);
+            if("History".equals(screen)||"Settings".equals(screen)||"Printers".equals(screen))tab(screen);
             if("Crop".equals(screen))startActivity(new Intent(this,ScanActivity.class).putExtra("sampleCrop",true));
             if("Preview".equals(screen)&&input==null)previewSample();
+            if("Setup".equals(screen)){tab("Printers");newPrinter();}
+            if("Scanner".equals(screen))findScanners();
         }
     }
     void controls(){
@@ -733,12 +745,25 @@ public class MainActivity extends Activity {
     }
     void toast(String s){Toast.makeText(this,s==null?"Error":s,Toast.LENGTH_LONG).show();}
     @Override protected void onActivityResult(int r,int c,Intent i){super.onActivityResult(r,c,i);if(r==1&&c==RESULT_OK&&i!=null)load(i.getData());
+        if(r==38){
+            byte[] jpeg=pendingExport;pendingExport=null;
+            if(c==RESULT_OK&&jpeg!=null&&i!=null&&i.getData()!=null){
+                Uri dest=i.getData();
+                executor.execute(()->{
+                    try(OutputStream out=getContentResolver().openOutputStream(dest,"wt")){
+                        if(out==null)throw new IOException();
+                        out.write(jpeg);
+                    }catch(IOException|SecurityException error){runOnUiThread(()->toast("Could not save scan."));return;}
+                    runOnUiThread(()->toast("Scan saved."));
+                });
+            }
+        }
         if(r==2&&capture!=null){if(c==RESULT_OK)load(Uri.fromFile(capture));capture.delete();capture=null;}}
     void handleShare(Intent i){Uri u=null;
         if(Intent.ACTION_SEND.equals(i.getAction())){Object item=i.getParcelableExtra(Intent.EXTRA_STREAM);if(item instanceof Uri)u=(Uri)item;}
         if(Intent.ACTION_VIEW.equals(i.getAction()))u=i.getData();
         if(u!=null&&"content".equals(u.getScheme()))load(u);}
-    void load(Uri u){try(InputStream in=getContentResolver().openInputStream(u)){if(in==null)throw new IOException("Cannot open file");input=Transport.read(in,32*1024*1024);name="Document";if("content".equals(u.getScheme()))try(android.database.Cursor c=getContentResolver().query(u,null,null,null,null)){if(c!=null&&c.moveToFirst()){int n=c.getColumnIndex(android.provider.OpenableColumns.DISPLAY_NAME);if(n>=0)name=c.getString(n);}}pdf=input.length>=5&&new String(input,0,5,java.nio.charset.StandardCharsets.US_ASCII).equals("%PDF-");
+    void load(Uri u){saveScan.setVisibility(View.GONE);try(InputStream in=getContentResolver().openInputStream(u)){if(in==null)throw new IOException("Cannot open file");input=Transport.read(in,32*1024*1024);name="Document";if("content".equals(u.getScheme()))try(android.database.Cursor c=getContentResolver().query(u,null,null,null,null)){if(c!=null&&c.moveToFirst()){int n=c.getColumnIndex(android.provider.OpenableColumns.DISPLAY_NAME);if(n>=0)name=c.getString(n);}}pdf=input.length>=5&&new String(input,0,5,java.nio.charset.StandardCharsets.US_ASCII).equals("%PDF-");
         if(source!=null)source.delete();source=File.createTempFile("doc",".tmp",getCacheDir());try(FileOutputStream o=new FileOutputStream(source)){o.write(input);}
         pages=1;if(pdf){try(PdfRenderer r=new PdfRenderer(ParcelFileDescriptor.open(source,ParcelFileDescriptor.MODE_READ_ONLY))){pages=r.getPageCount();}}
         if(pages<1||pages>20)throw new IOException("Use 1–20 pages.");
@@ -918,7 +943,8 @@ public class MainActivity extends Activity {
                     }
                 });
             };
-            if(print)new AlertDialog.Builder(this).setTitle("Confirm printing").setMessage("Printer: "+(val(nickname).isEmpty()?h:val(nickname))+"\nDocument: "+name+"\nPaper: "+paper.getSelectedItem()+"\nCopies: "+count+"\nTotal pages: "+total+"\nDriver: "+driver.getSelectedItem()+(mode!=1&&mode<4?"\nUnencrypted connection — trusted Wi-Fi only.":""))
+            if(print&&mode==1&&document!=null&&pages==1&&total==1)action.run();
+            else if(print)new AlertDialog.Builder(this).setTitle("Confirm printing").setMessage("Printer: "+(val(nickname).isEmpty()?h:val(nickname))+"\nDocument: "+name+"\nPaper: "+paper.getSelectedItem()+"\nCopies: "+count+"\nTotal pages: "+total+"\nDriver: "+driver.getSelectedItem()+(mode!=1&&mode<4?"\nUnencrypted connection — trusted Wi-Fi only.":""))
               .setNegativeButton("Cancel",null).setPositiveButton("Print "+total+(total==1?" page":" pages"),(d,w)->action.run()).show();
             else action.run();
         }catch(Exception e){toast(e.getMessage());}
@@ -926,7 +952,7 @@ public class MainActivity extends Activity {
     void enable(View view,boolean value){view.setEnabled(value);if(view instanceof ViewGroup){ViewGroup g=(ViewGroup)view;for(int i=0;i<g.getChildCount();i++)enable(g.getChildAt(i),value);}}
     void done(String s,boolean record,String title,int count){done(s,record,title,count,val(nickname));}
     void done(String s,boolean record,String title,int count,String printerLabel){
-        busy=false;if(!isDestroyed()){enable(root,true);status.setText(s);toast(s);refreshPrintSafety();}
+        busy=false;if(!isDestroyed()){enable(root,true);status.setText(s);toast(s.startsWith("Failed")?"Check your connection and printer settings. Details are in Developer options.":s);refreshPrintSafety();}
         if(record){
             String old=getPreferences(0).getString("jobs","");
             // Store the outcome category, not an exception string that may contain credentials/addresses.

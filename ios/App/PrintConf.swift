@@ -15,7 +15,22 @@ struct PrintConfApp: App {
 
 #endif
 
+private struct ReceivedScan: FileDocument {
+    static let readableContentTypes:[UTType]=[.jpeg]
+    var data:Data
+    init(data:Data) { self.data=data }
+    init(configuration:ReadConfiguration) throws {
+        guard let data=configuration.file.regularFileContents else { throw URLError(.cannotDecodeContentData) }
+        self.data=data
+    }
+    func fileWrapper(configuration:WriteConfiguration) throws -> FileWrapper {
+        FileWrapper(regularFileWithContents:data)
+    }
+}
+
 struct PrintDesk: View {
+    @State private var exportingScan=false
+    @State private var received:ReceivedScan?
     var sharedFile: Data? = nil
     var sharedName = ""
     var finish: (() -> Void)? = nil
@@ -92,7 +107,7 @@ struct PrintDesk: View {
         VStack(spacing:0) {
             if let finish {
                 HStack {
-                    Text("Share uses its own saved printers.").font(.caption)
+                    Text("Save a printer here once for future shares.").font(.caption)
                     Spacer()
                     Button("Done",action:finish).disabled(busy)
                 }.padding(.horizontal)
@@ -226,7 +241,7 @@ struct PrintDesk: View {
                     DisclosureGroup { Text("Join the same Wi-Fi as your printer. In Printers, search nearby or add a printer manually. A router may share printing without sharing scanning.") } label: { Label("Help & support",systemImage:"questionmark.circle") }
                     DisclosureGroup { Text(detail.isEmpty ? "Open My Printers to check the connection." : detail).font(.caption).textSelection(.enabled) } label: { Label("Developer options",systemImage:"chevron.left.forwardslash.chevron.right") }
                 }
-            }.scrollContentBackground(.hidden).background(deskBackground).navigationTitle("Settings").navigationBarTitleDisplayMode(.inline)
+            }.listSectionSpacing(16).scrollContentBackground(.hidden).background(deskBackground).navigationTitle("Settings").navigationBarTitleDisplayMode(.inline)
             .toolbar { ToolbarItem(placement:.cancellationAction) { Button("Done") { showingSettings=false } } }
         }.tint(accent)
     }
@@ -286,10 +301,13 @@ struct PrintDesk: View {
                         }
 
                     }
+                    if received != nil {
+                        Button { exportingScan=true } label: { Label("Save scan to Files",systemImage:"square.and.arrow.down") }
+                    }
                     if document != nil { advancedOptions }
                 }.disabled(busy)
             }
-        .scrollContentBackground(.hidden).background(deskBackground)
+        .listSectionSpacing(10).scrollContentBackground(.hidden).background(deskBackground)
         .safeAreaInset(edge:.bottom) {
             VStack(spacing:5) {
 
@@ -334,9 +352,12 @@ struct PrintDesk: View {
                     Button { showingSettings=true } label: { Image(systemName:"gearshape").accessibilityLabel("Settings") }
                 }
             }
+            .fileExporter(isPresented:$exportingScan,document:received,contentType:.jpeg,defaultFilename:"Scan.jpg") { result in
+                if case .failure(let error)=result { showError(error) }
+            }
             .sheet(isPresented:$showingSettings) { settingsScreen }
             .sheet(isPresented:$scanSearch) { AirScanList { data in
-                do { try accept(data,name:"Flatbed scan.jpg"); tab=0 }
+                do { try accept(data,name:"Flatbed scan.jpg"); received=ReceivedScan(data:data); tab=0 }
                 catch { showError(error) }
             } }
             #if !PRINT_SHARE
@@ -374,7 +395,7 @@ struct PrintDesk: View {
             #if !PRINT_SHARE
             #if targetEnvironment(simulator)
             .fullScreenCover(isPresented:$sampleCrop) {
-                EdgeEditor(source:ScanSource.sample()) { _ in }
+                EdgeEditor(source:ScanSource.sample()) { data in try? accept(data,name:"Sample scan.pdf") }
             }
             #endif
             .fullScreenCover(isPresented:$scanning) {
@@ -431,8 +452,8 @@ struct PrintDesk: View {
                             } label: { Image(systemName: "ellipsis.circle").accessibilityLabel("Manage " + p.name) }
                         }
                     }
-                    Button { resetPrinter(); editingProfileID = nil; showEditor = true } label: { Label("Add Printer", systemImage: "plus").frame(maxWidth:.infinity).padding(.vertical,6) }.buttonStyle(.borderedProminent)
-                    Button { discovery.start(); showDiscovery = true } label: { Label("Find nearby printers", systemImage: "wifi") }
+                    Button { resetPrinter(); editingProfileID = nil; showEditor = true } label: { Label("Add Printer", systemImage: "plus").font(.headline).frame(maxWidth:.infinity).padding(.vertical,6) }.buttonStyle(.borderedProminent).buttonBorderShape(.capsule)
+                    Button { discovery.start(); showDiscovery = true } label: { Label("Find nearby printers", systemImage: "wifi").frame(maxWidth:.infinity,minHeight:40) }
                 }.disabled(busy)
                 if showEditor {
                     Section(editingProfileID == nil ? "Add printer" : "Edit printer") {
@@ -470,7 +491,7 @@ struct PrintDesk: View {
                         }
                     }.disabled(busy)
                 }
-            }.scrollContentBackground(.hidden).background(deskBackground).navigationTitle("My Printers").navigationBarTitleDisplayMode(.inline)
+            }.listSectionSpacing(14).scrollContentBackground(.hidden).background(deskBackground).navigationTitle("My Printers").navigationBarTitleDisplayMode(.inline)
             .confirmationDialog("Remove saved printer?", isPresented: Binding(get: { deletingProfile != nil }, set: { if !$0 { deletingProfile = nil } }), presenting: deletingProfile) { p in
                 Button("Remove printer and password", role: .destructive) {
                     LocalStore.removePassword(p.id.uuidString)
@@ -542,6 +563,9 @@ struct PrintDesk: View {
                 profileName="Office Printer"
             }
             if args.contains("ReviewPrinters") { tab=1 }
+            if args.contains("ReviewHistory") { tab=2 }
+            if args.contains("ReviewSetup") { tab=1; showEditor=true }
+            if args.contains("ReviewScanner") { scanSearch=true }
             if args.contains("ReviewSettings") { showingSettings=true }
             #if !PRINT_SHARE
             if args.contains("ReviewCrop") { sampleCrop=true }
@@ -657,7 +681,7 @@ struct PrintDesk: View {
                 throw PrintError.message("Choose a valid PDF or photo.")
             }
         }
-        reviewing=true; testPagePrepared=false; document = data; filename = name; pdfPages = count; previewPage = 1
+        received=nil; reviewing=true; testPagePrepared=false; document = data; filename = name; pdfPages = count; previewPage = 1
         selectedPages = Set(1...(count ?? 1)); copies = 1
         if let retry, retry.name == name, let selection = retry.selection, !selection.isEmpty,
            Set(selection).isSubset(of:selectedPages) {
@@ -678,7 +702,7 @@ struct PrintDesk: View {
     }
     private func prepareTestPage() {
         reviewing=true; testPagePrepared = true
-        document = nil; filename = ""; pdfPages = nil; selectedPages = [1]; copies = 1
+        received=nil; document = nil; filename = ""; pdfPages = nil; selectedPages = [1]; copies = 1
     }
     private var confirmationTitle: String {
         guard document != nil else { return "Print one test sheet?" }

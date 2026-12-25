@@ -52,12 +52,12 @@ for mode in light dark large; do
     grep -E 'ResumedActivity.*org.wifiprinter.mobile' "$RUNNER_TEMP/activity.txt"
     capture_android "previews/android-$mode.png"
     if [[ $mode != large ]]; then
-      for screen in Office Printers Settings Preview Crop; do
+      for screen in Office Printers Settings Preview Crop History Setup Scanner; do
         adb shell am start -S -W -n org.wifiprinter.mobile/.MainActivity --es review "$screen"
         sleep 2
         capture_android "previews/android-$mode-$screen.png"
         if [[ $screen == Crop ]]; then
-          adb shell input swipe 168 490 219 520 3600 &
+          adb shell input swipe 168 540 212 610 3600 &
           drag=$!
           sleep 1
           capture_android "previews/android-$mode-Magnifier.png"
@@ -77,7 +77,7 @@ for mode in light dark large; do
     xcrun simctl spawn "$2" launchctl list | grep -E '^[0-9]+[[:space:]].*com[.]mbaniya[.]PrintConf'
     xcrun simctl io "$2" screenshot "previews/ios-$mode.png"
     if [[ $mode != large ]]; then
-      for screen in Office Printers Settings Preview Crop; do
+      for screen in Office Printers Settings Preview Crop History Setup Scanner; do
         if [[ $screen == Office || $screen == Printers || $screen == Preview ]]; then
           xcrun simctl launch --terminate-running-process "$2" com.mbaniya.PrintConf "Review$screen" -host office.invalid
         else

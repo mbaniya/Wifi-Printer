@@ -1,19 +1,16 @@
 package org.wifiprinter.mobile;
 
-import android.net.nsd.NsdServiceInfo;
 import java.net.*;
 import java.nio.charset.StandardCharsets;
 import java.io.*;
 
 final class Flatbed {
     private static final String REQUEST="<?xml version=\"1.0\" encoding=\"UTF-8\"?><scan:ScanSettings xmlns:scan=\"http://schemas.hp.com/imaging/escl/2011/05/03\" xmlns:pwg=\"http://www.pwg.org/schemas/2010/12/sm\"><pwg:Version>2.0</pwg:Version><scan:Intent>Document</scan:Intent><pwg:InputSource>Platen</pwg:InputSource><scan:InputSource>Platen</scan:InputSource><pwg:DocumentFormat>image/jpeg</pwg:DocumentFormat><scan:DocumentFormatExt>image/jpeg</scan:DocumentFormatExt><scan:ColorMode>RGB24</scan:ColorMode><scan:XResolution>300</scan:XResolution><scan:YResolution>300</scan:YResolution></scan:ScanSettings>";
-    static URL endpoint(NsdServiceInfo info,boolean tls)throws Exception{
-        byte[] txt=info.getAttributes().get("rs");
+    static URL endpoint(String host,int port,byte[] txt,boolean tls)throws Exception{
         String resource=txt==null?"eSCL":new String(txt,StandardCharsets.UTF_8).replaceAll("^/+|/+$","");
         if(!resource.matches("[a-zA-Z0-9_/-]+"))throw new IOException();
-        String host=info.getHost().getHostAddress();
         Transport.local(host);
-        return new URI(tls?"https":"http",null,host,info.getPort(),"/"+resource+"/ScanJobs",null,null).toURL();
+        return new URI(tls?"https":"http",null,host,port,"/"+resource+"/ScanJobs",null,null).toURL();
     }
     private static HttpURLConnection connection(URL endpoint)throws IOException{
         HttpURLConnection c=(HttpURLConnection)endpoint.openConnection(Proxy.NO_PROXY);

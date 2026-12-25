@@ -22,6 +22,7 @@ jobs:
       - uses: gradle/actions/setup-gradle@v4
         with:
           gradle-version: '8.10.2'
+      - run: bash tests/test-ipp.sh
       - name: Enable KVM
         run: |
           echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
@@ -37,6 +38,8 @@ jobs:
           script: |
             gradle -p android :app:installDebug
             bash scripts/capture-home.sh android
+            adb shell settings put system font_scale 1.0
+            gradle -p android :app:connectedDebugAndroidTest -Pandroid.testInstrumentationRunnerArguments.class=org.wifiprinter.mobile.ReviewIntegrationTest
       - uses: actions/upload-artifact@v4
         if: ${{ !cancelled() }}
         with:
@@ -45,6 +48,7 @@ jobs:
           path: |
             previews/
             android/app/build/outputs/apk/debug/*.apk
+            android/app/build/reports/androidTests/
   iphone:
     if: github.event_name != 'push' || !startsWith(github.event.head_commit.message, 'Android only -')
     runs-on: macos-15

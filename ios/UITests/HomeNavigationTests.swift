@@ -27,4 +27,20 @@ final class HomeNavigationTests: XCTestCase {
         XCTAssertTrue(home.waitForExistence(timeout: 8))
         XCTAssertFalse(app.buttons["Extract text & OCR"].exists)
     }
+
+    func testReviewNavigationWithoutSending() {
+        continueAfterFailure = false
+        let app = XCUIApplication()
+        app.launchArguments = ["ReviewPreview", "-host", "office.invalid", "-AppleLanguages", "(en)", "-AppleLocale", "en_US"]
+        app.launch()
+        XCTAssertTrue(app.navigationBars["Print preview"].waitForExistence(timeout: 15))
+        let next=app.buttons["Next page"]
+        XCTAssertTrue(next.waitForExistence(timeout: 10))
+        next.tap()
+        XCTAssertTrue(app.staticTexts["2 of 3"].waitForExistence(timeout: 6))
+        app.buttons["Previous page"].tap()
+        XCTAssertTrue(app.staticTexts["1 of 3"].waitForExistence(timeout: 6))
+        app.navigationBars["Print preview"].buttons.element(boundBy:0).tap()
+        XCTAssertTrue(app.navigationBars["WiFi Printer"].waitForExistence(timeout: 8))
+    }
 }

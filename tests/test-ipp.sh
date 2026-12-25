@@ -8,12 +8,13 @@ tmp="$(mktemp -d)"
 trap 'rm -rf "$tmp"' EXIT
 # On machines with only a Java runtime, invoke the compiler module directly.
 java -m jdk.compiler/com.sun.tools.javac.Main -source 17 -target 17 -d "$tmp" \
-  "$src"/{Transport,JobOptions,IppJobs,RasterPdf,BatchLimits,PrintAttempt}.java \
-  "$repo"/tests/{Options,IppJobs,RasterPdf,BatchLimits,PrintAttempt}Test.java "$qa"/*.java
+  "$src"/{Transport,Flatbed,JobOptions,IppJobs,RasterPdf,BatchLimits,PrintAttempt}.java \
+  "$repo"/tests/{Flatbed,Options,IppJobs,RasterPdf,BatchLimits,PrintAttempt}Test.java "$qa"/*.java
 cd "$tmp"
-for t in BatchLimitsTest PrintAttemptTest OptionsTest IppJobsTest RasterPdfTest JpegFixtures PrinterQA IppResponseTest; do
+for t in BatchLimitsTest PrintAttemptTest OptionsTest IppJobsTest RasterPdfTest JpegFixtures PrinterQA IppResponseTest FlatbedTest; do
   java -ea -cp . "org.wifiprinter.mobile.$t"
 done
 if [[ "${1:-}" == "--render-pdf" ]]; then
   "${PYTHON:-python3}" "$qa/render_fixture.py"
 fi
+
