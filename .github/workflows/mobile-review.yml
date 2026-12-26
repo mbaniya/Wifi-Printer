@@ -83,4 +83,83 @@ jobs:
           path: |
             previews/
             Simulator.zip
+  browser-android:
+    needs: android
+    if: github.repository == 'mbaniya/Wifi-Printer' && github.ref == 'refs/heads/feature/mobile-visual-review' && needs.android.result == 'success'
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    permissions:
+      actions: read
+    concurrency:
+      group: appetize-wifi-printer-android
+      cancel-in-progress: false
+    steps:
+      - name: Download tested Android artifact
+        uses: actions/download-artifact@v4
+        with:
+          name: Android-preview
+          path: verified
+      - name: Upload Android preview for authenticated users
+        shell: bash
+        env:
+          APPETIZE_TOKEN: ${{ secrets.APPETIZE_API_TOKEN }}
+        run: |
+          set -euo pipefail
+          if [[ -z "$APPETIZE_TOKEN" ]]; then
+            echo 'Appetize is disconnected. No build was sent.' >> "$GITHUB_STEP_SUMMARY"
+            exit 0
+          fi
+          file="verified/android/app/build/outputs/apk/debug/app-debug.apk"
+          test -s "$file" && test ! -L "$file"
+          umask 077
+          response=$(mktemp)
+          trap 'rm -f "$response"' EXIT
+          printf 'X-API-KEY: %s\n' "$APPETIZE_TOKEN" | curl --silent --show-error --fail \
+            --max-time 240 --header @- --output "$response" \
+            --form "file=@$file" --form 'platform=android' \
+            --form 'appPermissions.run=authenticated' --form 'timeout=60' \
+            --form-string "note=WiFi Printer review $GITHUB_SHA" \
+            https://api.appetize.io/v1/apps
+          jq -e '(.publicKey | type == "string" and length > 0) and ((.appPermissions.run // "authenticated") == "authenticated")' "$response" >/dev/null
+          echo '[Open Android preview](https://appetize.io/apps/android/org.wifiprinter.mobile) · Sign in to Appetize' >> "$GITHUB_STEP_SUMMARY"
+
+  browser-ios:
+    needs: iphone
+    if: github.repository == 'mbaniya/Wifi-Printer' && github.ref == 'refs/heads/feature/mobile-visual-review' && needs.iphone.result == 'success'
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    permissions:
+      actions: read
+    concurrency:
+      group: appetize-wifi-printer-ios
+      cancel-in-progress: false
+    steps:
+      - name: Download tested iPhone artifact
+        uses: actions/download-artifact@v4
+        with:
+          name: iPhone-preview
+          path: verified
+      - name: Upload iPhone preview for authenticated users
+        shell: bash
+        env:
+          APPETIZE_TOKEN: ${{ secrets.APPETIZE_API_TOKEN }}
+        run: |
+          set -euo pipefail
+          if [[ -z "$APPETIZE_TOKEN" ]]; then
+            echo 'Appetize is disconnected. No build was sent.' >> "$GITHUB_STEP_SUMMARY"
+            exit 0
+          fi
+          file="verified/Simulator.zip"
+          test -s "$file" && test ! -L "$file"
+          umask 077
+          response=$(mktemp)
+          trap 'rm -f "$response"' EXIT
+          printf 'X-API-KEY: %s\n' "$APPETIZE_TOKEN" | curl --silent --show-error --fail \
+            --max-time 240 --header @- --output "$response" \
+            --form "file=@$file" --form 'platform=ios' \
+            --form 'appPermissions.run=authenticated' --form 'timeout=60' \
+            --form-string "note=WiFi Printer review $GITHUB_SHA" \
+            https://api.appetize.io/v1/apps
+          jq -e '(.publicKey | type == "string" and length > 0) and ((.appPermissions.run // "authenticated") == "authenticated")' "$response" >/dev/null
+          echo '[Open iPhone preview](https://appetize.io/apps/ios/com.mbaniya.PrintConf) · Sign in to Appetize' >> "$GITHUB_STEP_SUMMARY"
 
