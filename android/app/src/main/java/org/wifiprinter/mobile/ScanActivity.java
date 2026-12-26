@@ -18,6 +18,8 @@ public class ScanActivity extends Activity {
     private final ArrayList<ScanPage> pages=new ArrayList<>();
     private Bitmap original;private CropView crop;private TextView status;private Spinner filter;
     private Button choose,camera,reset,accept,remove,savePdf,saveJpeg,review,librarySave,libraryOpen;
+    private TextView title;
+    private LinearLayout adjust,captureActions,library;
     private File capture;private byte[] output;private boolean busy;
     private static final class ScanPage{
         final byte[] jpeg;final int w,h;ScanPage(byte[] jpeg,int w,int h){this.jpeg=jpeg;this.w=w;this.h=h;}
@@ -26,26 +28,84 @@ public class ScanActivity extends Activity {
         super.onCreate(state);
         LinearLayout form=new LinearLayout(this);form.setOrientation(LinearLayout.VERTICAL);int p=(int)(16*getResources().getDisplayMetrics().density);form.setPadding(p,p,p,p);
         ScrollView scroll=new ScrollView(this);scroll.addView(form);setContentView(scroll);
-        TextView title=new TextView(this);title.setText("Document scanner");title.setTextSize(22);form.addView(title);
-        status=new TextView(this);status.setText("Take a photo or choose one. Review the four corners before saving.");form.addView(status);
-        choose=button(form,"Choose photo",()->{Intent i=new Intent(Intent.ACTION_OPEN_DOCUMENT);i.setType("image/*");i.addCategory(Intent.CATEGORY_OPENABLE);startActivityForResult(i,PICK);});
-        camera=button(form,"Take photo",this::capture);
-        crop=new CropView(this);form.addView(crop,new LinearLayout.LayoutParams(-1,(int)(340*getResources().getDisplayMetrics().density)));
-        reset=button(form,"Use full image",()->{crop.reset();});
-        filter=new Spinner(this);filter.setAdapter(new ArrayAdapter<String>(this,android.R.layout.simple_spinner_dropdown_item,new String[]{"Original","Grayscale","Black and white"}));form.addView(filter);
-        accept=button(form,"Apply crop and add page",this::add);
-        remove=button(form,"Remove last page",()->{if(!pages.isEmpty())pages.remove(pages.size()-1);message(pages.size()+" saved in session.");});
-        review=button(form,"Review and reorder pages",this::review);
-        librarySave=button(form,"Save session to local library",this::saveLibrary);
-        libraryOpen=button(form,"Open local scan library",this::openLibrary);
-        savePdf=button(form,"Export scan PDF",()->export(true));
-        saveJpeg=button(form,"Export last page JPEG",()->export(false));
-        button(form,"Back",this::finish);
+        if(Build.VERSION.SDK_INT>=35)form.setOnApplyWindowInsetsListener((view,insets)->{
+            Insets edge=insets.getInsets(WindowInsets.Type.systemBars()|WindowInsets.Type.displayCutout());
+            view.setPadding(p+edge.left,p+edge.top,p+edge.right,p+edge.bottom);return insets;
+        });
+        if(Build.VERSION.SDK_INT>=30){
+            WindowInsetsController bars=getWindow().getInsetsController();
+            if(bars!=null)bars.setSystemBarsAppearance(0,WindowInsetsController.APPEARANCE_LIGHT_STATUS_BARS);
+        }
+        form.setBackgroundColor(0xff0a1528);scroll.setBackgroundColor(0xff0a1528);
+        title=new TextView(this);title.setTextColor(Color.WHITE);title.setTextSize(23);title.setTypeface(Typeface.DEFAULT_BOLD);LinearLayout header=new LinearLayout(this);form.addView(header);
+        Button back=button(header,"‹",this::onBackPressed);back.setContentDescription("Back");back.setTextSize(25);
+        header.addView(title,new LinearLayout.LayoutParams(0,-2,3));
+        title.setGravity(android.view.Gravity.CENTER);title.setTextSize(20);
+        reset=button(header,"Reset",()->crop.reset());reset.setTextSize(12);reset.setPadding(0,0,0,0);
+        captureActions=new LinearLayout(this);form.addView(captureActions);
+        choose=button(captureActions,"Choose photo",()->{Intent i=new Intent(Intent.ACTION_OPEN_DOCUMENT);i.setType("image/*");i.addCategory(Intent.CATEGORY_OPENABLE);startActivityForResult(i,PICK);});
+        camera=button(captureActions,"Take photo",this::capture);
+        crop=new CropView(this);
+        form.addView(crop,new LinearLayout.LayoutParams(-1,(int)(Math.max(290,getResources().getConfiguration().screenHeightDp-280)*getResources().getDisplayMetrics().density)));
+        status=new TextView(this);status.setGravity(android.view.Gravity.CENTER);status.setTextColor(0xffdeebff);status.setPadding(0,p,0,p);form.addView(status);
+        status.setText("Take a photo or choose one to adjust its edges.");
+        adjust=new LinearLayout(this);form.addView(adjust);
+        button(adjust,"Retake",this::capture);
+        button(adjust,"Rotate",this::rotateImage);
+        accept=button(adjust,"Done",this::add);
+
+        filter=new Spinner(this);filter.setBackgroundColor((getResources().getConfiguration().uiMode&48)==32?0xff203450:0xffdbe9ff);
+        filter.setAdapter(new ArrayAdapter<String>(this,android.R.layout.simple_spinner_dropdown_item,new String[]{"Original","Grayscale","Black and white"}));form.addView(filter);
+        library=new LinearLayout(this);library.setOrientation(LinearLayout.VERTICAL);form.addView(library);
+        remove=button(library,"Remove last page",()->{if(!pages.isEmpty())pages.remove(pages.size()-1);message(pages.size()+" saved in session.");});
+        review=button(library,"Review and reorder pages",this::review);
+        librarySave=button(library,"Save session to local library",this::saveLibrary);
+        libraryOpen=button(library,"Open local scan library",this::openLibrary);
+        savePdf=button(library,"Export scan PDF",()->export(true));
+        saveJpeg=button(library,"Export last page JPEG",()->export(false));
+
+        if((getApplicationInfo().flags & android.content.pm.ApplicationInfo.FLAG_DEBUGGABLE)!=0 && getIntent().getBooleanExtra("sampleCrop",false)){
+            original=Bitmap.createBitmap(680,880,Bitmap.Config.ARGB_8888);
+            Canvas canvas=new Canvas(original);canvas.drawColor(0xff936745);
+            Paint brush=new Paint(Paint.ANTI_ALIAS_FLAG);brush.setColor(Color.WHITE);canvas.drawRect(68,88,612,792,brush);
+            brush.setTextSize(42);brush.setColor(Color.BLACK);canvas.drawText("INVOICE",124,156,brush);
+            brush.setColor(Color.LTGRAY);for(int i=0;i<8;i++)canvas.drawRect(124,280+48*i,544,290+48*i,brush);
+            crop.setImage(original,new float[]{.1f,.1f,.9f,.1f,.9f,.9f,.1f,.9f});
+            status.setText("Drag the corners to fit the page");
+        }
         if(state!=null&&state.containsKey("capture"))capture=new File(new File(getCacheDir(),"camera"),state.getString("capture"));
         controls();
     }
-    private Button button(LinearLayout l,String title,Runnable action){Button b=new Button(this);b.setText(title);l.addView(b);b.setOnClickListener(v->action.run());return b;}
-    private void controls(){choose.setEnabled(!busy&&pages.size()<10);camera.setEnabled(!busy&&pages.size()<10);crop.setEnabled(!busy);reset.setEnabled(!busy&&original!=null);accept.setEnabled(!busy&&original!=null&&pages.size()<10);filter.setEnabled(!busy);remove.setEnabled(!busy&&!pages.isEmpty());savePdf.setEnabled(!busy&&!pages.isEmpty());saveJpeg.setEnabled(!busy&&!pages.isEmpty());review.setEnabled(!busy&&!pages.isEmpty());librarySave.setEnabled(!busy&&!pages.isEmpty());libraryOpen.setEnabled(!busy);}
+    @Override public void onBackPressed(){
+        if(busy)return;
+        if(original==null){super.onBackPressed();return;}
+        new android.app.AlertDialog.Builder(this).setTitle("Discard this crop?").setNegativeButton("Keep editing",null)
+            .setPositiveButton("Discard",(d,w)->{crop.setImage(null,null);original.recycle();original=null;message("Choose another page.");}).show();
+    }
+    private void rotateImage(){
+        if(original==null||busy)return;
+        Matrix matrix=new Matrix();matrix.postRotate(90);
+        try{
+            Bitmap rotated=Bitmap.createBitmap(original,0,0,original.getWidth(),original.getHeight(),matrix,true);
+            float[] next=new float[8];
+            for(int i=0;i<4;i++){
+                int j=(i+1)%4;
+                next[j*2]=1-crop.points[2*i+1];next[j*2+1]=crop.points[2*i];
+            }
+            if(rotated!=original)original.recycle();original=rotated;crop.setImage(rotated,next);
+        }catch(OutOfMemoryError e){message("Try a smaller photo.");}
+    }
+    private Button button(LinearLayout l,String title,Runnable action){Button b=new Button(this);b.setText(title);b.setAllCaps(false);b.setTextColor(0xffeff6ff);
+        b.setBackgroundTintList(android.content.res.ColorStateList.valueOf(title.equals("Done")?0xff065bec:0xff203450));
+        if(l.getOrientation()==LinearLayout.HORIZONTAL)l.addView(b,new LinearLayout.LayoutParams(0,-2,1));else l.addView(b);b.setOnClickListener(v->action.run());return b;}
+    private void controls(){
+        boolean editing=original!=null;
+        title.setText(editing?"Adjust edges":"Camera Scan");
+        for(View v:new View[]{crop,adjust,filter,reset})v.setVisibility(editing?View.VISIBLE:View.GONE);
+        for(View v:new View[]{library,captureActions})v.setVisibility(editing?View.GONE:View.VISIBLE);
+        for(View v:new View[]{savePdf,saveJpeg,review,remove,librarySave})v.setVisibility(pages.isEmpty()?View.GONE:View.VISIBLE);
+        for(int i=0;i<adjust.getChildCount();i++)adjust.getChildAt(i).setEnabled(!busy);
+        choose.setEnabled(!busy&&pages.size()<10);camera.setEnabled(!busy&&pages.size()<10);crop.setEnabled(!busy);reset.setEnabled(!busy&&original!=null);accept.setEnabled(!busy&&original!=null&&pages.size()<10);filter.setEnabled(!busy);remove.setEnabled(!busy&&!pages.isEmpty());savePdf.setEnabled(!busy&&!pages.isEmpty());saveJpeg.setEnabled(!busy&&!pages.isEmpty());review.setEnabled(!busy&&!pages.isEmpty());librarySave.setEnabled(!busy&&!pages.isEmpty());libraryOpen.setEnabled(!busy);}
     private void message(String s){if(isDestroyed())return;busy=false;status.setText(s);controls();}
     private void capture(){
         try{
@@ -227,20 +287,36 @@ public class ScanActivity extends Activity {
         CropView(Context c){super(c);setContentDescription("Document crop. Drag four corner handles.");reset();}
         void reset(){points=new float[]{0,0,1,0,1,1,0,1};invalidate();}
         void setImage(Bitmap b,float[] p){image=b;reset();if(p!=null)points=p.clone();invalidate();}
-        @Override protected void onDraw(Canvas c){super.onDraw(c);c.drawColor(Color.rgb(240,239,248));if(image==null)return;
+        @Override protected void onDraw(Canvas c){super.onDraw(c);c.drawColor(Color.rgb(12,24,40));if(image==null)return;
             float scale=Math.min((float)getWidth()/image.getWidth(),(float)getHeight()/image.getHeight());float w=image.getWidth()*scale,h=image.getHeight()*scale;
             box.set((getWidth()-w)/2,(getHeight()-h)/2,(getWidth()+w)/2,(getHeight()+h)/2);paint.setColor(Color.WHITE);paint.setStyle(Paint.Style.FILL);c.drawBitmap(image,null,box,paint);
             Path path=new Path();for(int i=0;i<4;i++){float x=box.left+points[i*2]*box.width(),y=box.top+points[i*2+1]*box.height();if(i==0)path.moveTo(x,y);else path.lineTo(x,y);}path.close();
-            paint.setColor(Color.rgb(99,85,220));paint.setStyle(Paint.Style.STROKE);paint.setStrokeWidth(4);c.drawPath(path,paint);paint.setStyle(Paint.Style.FILL);
-            for(int i=0;i<4;i++)c.drawCircle(box.left+points[i*2]*box.width(),box.top+points[i*2+1]*box.height(),13,paint);
+            paint.setColor(Color.rgb(40,209,255));paint.setStyle(Paint.Style.STROKE);paint.setStrokeWidth(4);c.drawPath(path,paint);paint.setStyle(Paint.Style.FILL);
+            for(int i=0;i<4;i++){
+                float x=box.left+points[i*2]*box.width(),y=box.top+points[i*2+1]*box.height();
+                float density=getResources().getDisplayMetrics().density;
+                paint.setColor(Color.CYAN);c.drawCircle(x,y,9*density,paint);
+                paint.setColor(Color.WHITE);c.drawCircle(x,y,6*density,paint);
+            }
+            if(moving>=0){
+                float x=box.left+points[2*moving]*box.width(),y=box.top+points[2*moving+1]*box.height();
+                float r=Math.min(getWidth()/5f,57*getResources().getDisplayMetrics().density);
+                float cx=x<getWidth()/2f?getWidth()-r-10:r+10,cy=r+10;
+                Path lens=new Path();lens.addCircle(cx,cy,r,Path.Direction.CW);
+                c.save();c.clipPath(lens);c.drawColor(Color.DKGRAY);
+                c.translate(cx,cy);c.scale(2.8f,2.8f);c.translate(-x,-y);c.drawBitmap(image,null,box,paint);c.restore();
+                paint.setStyle(Paint.Style.STROKE);paint.setStrokeWidth(5);paint.setColor(Color.WHITE);c.drawCircle(cx,cy,r,paint);
+                paint.setColor(Color.CYAN);c.drawLine(cx-r/4,cy,cx+r/4,cy,paint);c.drawLine(cx,cy-r/4,cx,cy+r/4,paint);
+            }
         }
         @Override public boolean onTouchEvent(android.view.MotionEvent e){
             if(!isEnabled()||image==null||box.width()<=0)return false;
             float x=e.getX(),y=e.getY();
-            if(e.getAction()==MotionEvent.ACTION_DOWN){double best=Double.MAX_VALUE;for(int i=0;i<4;i++){double d=Math.hypot(x-box.left-points[i*2]*box.width(),y-box.top-points[i*2+1]*box.height());if(d<best){best=d;moving=i;}}getParent().requestDisallowInterceptTouchEvent(true);return true;}
+            if(e.getAction()==MotionEvent.ACTION_DOWN){double best=Double.MAX_VALUE;for(int i=0;i<4;i++){double d=Math.hypot(x-box.left-points[i*2]*box.width(),y-box.top-points[i*2+1]*box.height());if(d<best){best=d;moving=i;}}getParent().requestDisallowInterceptTouchEvent(true);invalidate();return true;}
             if(e.getAction()==MotionEvent.ACTION_MOVE&&moving>=0){points[moving*2]=Math.max(0,Math.min(1,(x-box.left)/box.width()));points[moving*2+1]=Math.max(0,Math.min(1,(y-box.top)/box.height()));invalidate();return true;}
-            if(e.getAction()==MotionEvent.ACTION_UP||e.getAction()==MotionEvent.ACTION_CANCEL){moving=-1;getParent().requestDisallowInterceptTouchEvent(false);return true;}return true;
+            if(e.getAction()==MotionEvent.ACTION_UP||e.getAction()==MotionEvent.ACTION_CANCEL){moving=-1;invalidate();getParent().requestDisallowInterceptTouchEvent(false);return true;}return true;
         }
     }
     @Override protected void onDestroy(){worker.shutdown();super.onDestroy();}
 }
+

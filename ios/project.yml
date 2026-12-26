@@ -34,7 +34,7 @@ targets:
             LSHandlerRank: Alternate
             LSItemContentTypes: [com.adobe.pdf, public.image]
         NSLocalNetworkUsageDescription: Send documents directly to a printer on your Wi-Fi.
-        NSBonjourServices: [_ipp._tcp, _ipps._tcp, _printer._tcp, _pdl-datastream._tcp]
+        NSBonjourServices: [_ipp._tcp, _ipps._tcp, _printer._tcp, _pdl-datastream._tcp, _uscan._tcp, _uscans._tcp]
         NSAppTransportSecurity:
           NSAllowsLocalNetworking: true
           NSAllowsArbitraryLoads: true
@@ -68,7 +68,7 @@ targets:
         CFBundleShortVersionString: "$(MARKETING_VERSION)"
         CFBundleVersion: "$(CURRENT_PROJECT_VERSION)"
         NSLocalNetworkUsageDescription: Send documents directly to a printer on your Wi-Fi.
-        NSBonjourServices: [_ipp._tcp, _ipps._tcp, _printer._tcp, _pdl-datastream._tcp]
+        NSBonjourServices: [_ipp._tcp, _ipps._tcp, _printer._tcp, _pdl-datastream._tcp, _uscan._tcp, _uscans._tcp]
         NSAppTransportSecurity:
           NSAllowsLocalNetworking: true
           NSAllowsArbitraryLoads: true
@@ -98,3 +98,4 @@ schemes:
     test:
       targets:
         - PrintNavigationTests
+
